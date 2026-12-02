@@ -883,7 +883,7 @@ test('bypasses Junliai when the selected model route is disabled', async () => {
   assert.equal(fallbackCalls, 1);
 });
 
-test('does not call the fallback when the primary request times out with an uncertain result', async () => {
+test('calls the fallback when the primary request times out', async () => {
   const store = createStore();
   let fallbackCalls = 0;
   const router = createImageProviderRouter({
@@ -905,12 +905,10 @@ test('does not call the fallback when the primary request times out with an unce
     }),
   });
 
-  await assert.rejects(
-    () => router.generate(input),
-    /为避免重复扣费/,
-  );
-  assert.equal(fallbackCalls, 0);
-  assert.equal(store.state()?.reason, 'uncertain');
+  // 超时应标记为可切换，切换到备用渠道（fallback），而不是当作「不确定」中止。
+  assert.equal(await router.generate(input), 'fallback');
+  assert.equal(fallbackCalls, 1);
+  assert.equal(store.state()?.reason, 'transient');
   assert.equal(store.state()?.openUntil, 0);
 });
 

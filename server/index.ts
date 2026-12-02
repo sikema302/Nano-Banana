@@ -671,7 +671,7 @@ const FLUX_BANANA_MAX_CONCURRENCY = Math.floor(
 );
 const FLUX_BANANA_TIMEOUT_MS = Math.max(
   60_000,
-  Number(process.env.FLUX_BANANA_TIMEOUT_MS || 15 * 60_000),
+  Number(process.env.FLUX_BANANA_TIMEOUT_MS || 300_000),
 );
 
 // Banana 2.1（gemini-nano-banana-2.1）：上游仍是 Flux / uselg 网关的 Gemini 原生接口，
@@ -686,7 +686,7 @@ const BANANA_21_API_KEY = normalizeEnvValue(
 );
 const BANANA_21_TIMEOUT_MS = Math.max(
   60_000,
-  Number(process.env.BANANA_21_TIMEOUT_MS || process.env.FLUX_BANANA_TIMEOUT_MS || 15 * 60_000),
+  Number(process.env.BANANA_21_TIMEOUT_MS || process.env.FLUX_BANANA_TIMEOUT_MS || 300_000),
 );
 const SCHAT_BASE_URL = normalizeEnvValue(process.env.SCHAT_BASE_URL || 'https://www.schat.top/v1');
 const SCHAT_API_KEY = normalizeEnvValue(process.env.SCHAT_API_KEY);
@@ -694,14 +694,14 @@ const SCHAT_GPT_IMAGE_2_MODEL = normalizeEnvValue(process.env.SCHAT_GPT_IMAGE_2_
 const SCHAT_NANO_BANANA_2_MODEL = normalizeEnvValue(process.env.SCHAT_NANO_BANANA_2_MODEL || '香蕉nano banana-2');
 // Grok Image：走 junliai 专用的 grok-image 上游模型，只有 1K / 2K 两档。
 const GROK_IMAGE_MODEL = normalizeEnvValue(process.env.GROK_IMAGE_MODEL || 'grok-image');
-const SCHAT_TIMEOUT_MS = Math.max(60_000, Number(process.env.SCHAT_TIMEOUT_MS || 15 * 60_000));
+const SCHAT_TIMEOUT_MS = Math.max(60_000, Number(process.env.SCHAT_TIMEOUT_MS || 300_000));
 
 // Uselg(FluxPort) 生图渠道：标准(STANDARD/1K)用 STANDARD key，2K/4K 用 HD key。
 const USSELG_BASE_URL = normalizeEnvValue(process.env.USSELG_BASE_URL || 'https://uselg.top/v1');
 const USSELG_STANDARD_KEY = normalizeEnvValue(process.env.USSELG_STANDARD_KEY);
 const USSELG_HD_KEY = normalizeEnvValue(process.env.USSELG_HD_KEY);
 const USSELG_MODEL = normalizeEnvValue(process.env.USSELG_MODEL || 'gpt-image-2');
-const USSELG_TIMEOUT_MS = Math.max(60_000, Number(process.env.USSELG_TIMEOUT_MS || 15 * 60_000));
+const USSELG_TIMEOUT_MS = Math.max(60_000, Number(process.env.USSELG_TIMEOUT_MS || 300_000));
 
 // Uselg(FluxPort) gpt-image-2.5-flare / -sunburst 渠道：与 gpt-image-2 渠道共用 STANDARD/HD key
 // （selectUselgApiKey），仅模型名不同，仅 2K/4K，走 /v1/images 的 OpenAI 兼容接口。
@@ -764,7 +764,7 @@ const JUNLIAI_BASE_URL = normalizeEnvValue(process.env.JUNLIAI_BASE_URL || 'http
 const JUNLIAI_API_KEY = normalizeEnvValue(process.env.JUNLIAI_API_KEY);
 const JUNLIAI_MODEL = normalizeEnvValue(process.env.JUNLIAI_MODEL || 'firefly-gpt-image-2');
 const JUNLIAI_GPT_IMAGE_2_STANDARD_MODEL = 'gpt-image-2';
-const JUNLIAI_TIMEOUT_MS = Math.max(15 * 60_000, Number(process.env.JUNLIAI_TIMEOUT_MS || 15 * 60_000));
+const JUNLIAI_TIMEOUT_MS = Math.max(60_000, Number(process.env.JUNLIAI_TIMEOUT_MS || 300_000));
 const JUNLIAI_FAILURE_THRESHOLD = Math.max(1, Number(process.env.JUNLIAI_FAILURE_THRESHOLD || 1));
 const JUNLIAI_TRANSIENT_COOLDOWN_MS = Math.max(
   15_000,

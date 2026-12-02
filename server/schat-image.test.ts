@@ -150,7 +150,8 @@ test('marks completed HTTP failures safe for channel failover', async () => {
   }
 });
 
-test('suppresses failover when a sent request times out with an uncertain result', async () => {
+test('fails over when a sent request times out (safeToFallback)', async () => {
+  // 超时（timeoutMs 触发）应标记为可切换，交由外层切换到下一个备用渠道。
   await assert.rejects(
     () => generateSchatImage(baseInput, {
       baseUrl: 'https://www.schat.top/v1',
@@ -161,7 +162,7 @@ test('suppresses failover when a sent request times out with an uncertain result
         init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
       }),
     }),
-    (error: unknown) => (error as { safeToFallback?: unknown }).safeToFallback === false,
+    (error: unknown) => (error as { safeToFallback?: unknown }).safeToFallback === true,
   );
 });
 

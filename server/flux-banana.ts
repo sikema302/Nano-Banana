@@ -476,16 +476,15 @@ export async function generateFluxBanana(input: FluxBananaInput, options: FluxBa
   } catch (error) {
     if (error && typeof error === 'object') {
       const tagged = error as { safeToFallback?: boolean; sourceModel?: string; indeterminate?: boolean };
-      // 整体超时（abort）但任务已提交 → 不确定、可续查，绝不重复提交、也不立即退款。
+      // 整体超时（abort）但任务已提交：放弃当前渠道，交由外层切换下一个备用渠道，
+      // 不再进入「不确定对账续查」（站长要求超过 300 秒即切换）。
       if (!tagged.indeterminate && controller.signal.aborted && requestSent && taskId) {
-        throw uncertainFluxError(
-          'Flux image task result is uncertain (aborted before completion)',
-          taskId,
-          pollUrl,
-          model,
+        throw providerError(
+          'Flux image task timed out',
+          true,
         );
       }
-      if (!('safeToFallback' in tagged)) tagged.safeToFallback = !requestSent;
+      if (!('safeToFallback' in tagged)) tagged.safeToFallback = !requestSent || controller.signal.aborted;
       tagged.sourceModel = model;
     }
     throw error;

@@ -440,8 +440,12 @@ export function createImageProviderRouter(options: RouterOptions) {
       }
       return imageSource;
     } catch (error) {
-      if (!requestSent && error && typeof error === 'object') {
-        (error as { safeToFallback?: boolean }).safeToFallback = true;
+      if (error && typeof error === 'object') {
+        // 超时（controller.abort 触发）视为可切换：放弃当前渠道，交由外层切换备用渠道，
+        // 不再当作「不确定」进入 failover suppressed（站长要求超过 300 秒即切换）。
+        if (!requestSent || controller.signal.aborted) {
+          (error as { safeToFallback?: boolean }).safeToFallback = true;
+        }
       }
       logger.error(
         `[image-provider] FAILED traceId=${input.traceId || ''} model=${input.modelId} upstream=${upstreamModel} ` +

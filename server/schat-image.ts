@@ -420,7 +420,9 @@ export async function generateSchatImage(
         consecutivePollErrors = 0;
       } catch (error) {
         if (controller.signal.aborted) {
-          throw uncertainTaskError(`Schat image task ${taskId} timed out`, taskId, pollUrl, options.model.trim());
+          // 超时（timeoutMs 触发）：放弃当前渠道，交由外层切换下一个备用渠道，
+          // 不再进入「不确定对账续查」（站长要求超过 300 秒即切换）。
+          throw taggedError(`Schat image task ${taskId} timed out`, true);
         }
         if (error && typeof error === 'object' && 'safeToFallback' in error) throw error;
         consecutivePollErrors += 1;
@@ -477,7 +479,8 @@ export async function generateSchatImage(
     throw uncertainTaskError(`Schat image task result is uncertain (${finalStatus || 'unknown'})`, taskId, pollUrl, options.model.trim());
   } catch (error) {
     if (error && typeof error === 'object' && !('safeToFallback' in error)) {
-      (error as { safeToFallback: boolean }).safeToFallback = !requestSent;
+      // 提交阶段超时（signal.aborted）同样视为可切换，交由外层切换备用渠道。
+      (error as { safeToFallback: boolean }).safeToFallback = !requestSent || controller.signal.aborted;
     }
     throw error;
   } finally {
