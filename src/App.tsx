@@ -595,6 +595,47 @@ const GPT_IMAGE_2_6_RATIO_OPTIONS: Record<string, Record<string, DimensionOption
   },
 };
 
+// GPT-image-2.5 / 2.6 的 Flare / Sunburst 折叠为两个「版本」入口，变体改由创建页上方切换。
+type GptImageVariant = 'flare' | 'sunburst';
+type GptImageVersion = '2.5' | '2.6';
+
+function gptVersionOfModel(modelId: string): GptImageVersion | null {
+  if (modelId === 'GPT-image-2.5-Flare' || modelId === 'GPT-image-2.5-Sunburst' || modelId === 'GPT-image-2.5') return '2.5';
+  if (modelId === 'GPT-image-2.6-Flare' || modelId === 'GPT-image-2.6-Sunburst' || modelId === 'GPT-image-2.6') return '2.6';
+  return null;
+}
+
+function gptVariantOfModel(modelId: string): GptImageVariant | null {
+  if (modelId === 'GPT-image-2.5-Sunburst' || modelId === 'GPT-image-2.6-Sunburst') return 'sunburst';
+  if (modelId === 'GPT-image-2.5-Flare' || modelId === 'GPT-image-2.6-Flare') return 'flare';
+  return null;
+}
+
+function fullGptModelId(version: GptImageVersion, variant: GptImageVariant) {
+  return `GPT-image-${version}-${variant === 'sunburst' ? 'Sunburst' : 'Flare'}`;
+}
+
+// 把已排序的模型列表折叠：GPT-image-2.5 / 2.6 的四个变体各合并成一个「版本」入口。
+function buildSelectableModels(list: ModelInfo[]): ModelInfo[] {
+  const result: ModelInfo[] = [];
+  const seenVersions = new Set<string>();
+  for (const item of list) {
+    const version = gptVersionOfModel(item.id);
+    if (version) {
+      if (seenVersions.has(version)) continue;
+      seenVersions.add(version);
+      result.push({
+        id: `GPT-image-${version}`,
+        name: `GPT-image-${version}`,
+        description: 'OpenAI 最新生图模型',
+      });
+      continue;
+    }
+    result.push(item);
+  }
+  return result;
+}
+
 const gptImageSizeOptions: Array<{ value: ImageSizeOption; label: string; hint: string }> = [
   { value: 'STANDARD', label: '\u6807\u51c6', hint: '' },
   { value: '2K', label: '2K', hint: '' },
@@ -5861,6 +5902,8 @@ export default function App() {
   const isGptImage2_5 = selectedModel === 'GPT-image-2.5-Flare' || selectedModel === 'GPT-image-2.5-Sunburst';
   const isGptImage2_6 = selectedModel === 'GPT-image-2.6-Flare' || selectedModel === 'GPT-image-2.6-Sunburst';
   const isGptImage25Family = isGptImage2_5 || isGptImage2_6;
+  const selectedGptVersion = gptVersionOfModel(selectedModel);
+  const selectedGptVariant = gptVariantOfModel(selectedModel) ?? 'flare';
   const effectiveOptimizeChineseText = isNanoBananaPro && optimizeChineseText;
   const showGptQuality = selectedModel === 'gpt-image-2' || isGptImage25Family;
   // GPT-image-2 的 STANDARD、GPT-image-2.5 / 2.6 的 1K 都是上游"标准"档，不支持 quality
@@ -5871,6 +5914,9 @@ export default function App() {
     : models.filter((item) => item.id !== 'gpt-image-2-adobe'))
     .filter((item) => !HIDDEN_IMAGE_MODEL_IDS.includes(item.id));
   const selectedModelInfo = models.find((item) => item.id === selectedModel) || defaultModels.find((item) => item.id === selectedModel) || null;
+  const selectableModels = buildSelectableModels(visibleModels);
+  const selectedModelDisplayName = selectedGptVersion ? `GPT-image-${selectedGptVersion}` : selectedModelInfo?.name ?? '';
+  const selectedModelDescription = selectedGptVersion ? 'OpenAI 最新生图模型' : selectedModelInfo?.description ?? '';
   const selectedModelCredits = getModelCredits(selectedModelInfo, {
     imageSize,
     quality: gptQuality,
@@ -6173,6 +6219,11 @@ export default function App() {
   // 切到 1K 时由清晰度切换逻辑统一回退 auto。
 
   function handleModelSelect(modelId: string) {
+    // 下拉里的 GPT-image-2.5 / 2.6 是折叠后的版本入口，选中时展开成当前变体对应的完整模型 ID。
+    if (modelId === 'GPT-image-2.5' || modelId === 'GPT-image-2.6') {
+      const version: GptImageVersion = modelId === 'GPT-image-2.5' ? '2.5' : '2.6';
+      modelId = fullGptModelId(version, selectedGptVariant);
+    }
     setSelectedModel(modelId);
     if (modelId === 'gpt-image-2') {
       setImageSize('STANDARD');
@@ -6205,6 +6256,19 @@ export default function App() {
       if (isNanoBananaModel(modelId)) return '1K';
       return current === '2K' || current === '4K' ? current : 'STANDARD';
     });
+  }
+
+  // 切换 GPT-image-2.5 / 2.6 的 Flare / Sunburst 变体：只改变体，不重置清晰度，
+  // 若当前比例不在新变体该档位支持列表内则回退 1:1。
+  function handleGptVariantSelect(variant: GptImageVariant) {
+    const version = gptVersionOfModel(selectedModel);
+    if (!version) return;
+    const nextModel = fullGptModelId(version, variant);
+    setSelectedModel(nextModel);
+    const allowed = (version === '2.5'
+      ? GPT_IMAGE_2_5_RATIO_OPTIONS[nextModel]?.[imageSize]
+      : GPT_IMAGE_2_6_RATIO_OPTIONS[nextModel]?.[imageSize]) || [];
+    setDimensions((current) => (allowed as DimensionOption[]).includes(current) ? current : '1:1');
   }
 
   async function appendReferenceFiles(files: File[]) {
@@ -8568,11 +8632,11 @@ export default function App() {
                     onClick={() => setModelMenuOpen((current) => !current)}
                   >
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-                      <img src={getModelLogo(selectedModel)} alt={selectedModelInfo?.name ?? ''} className="h-full w-full object-contain" />
+                      <img src={getModelLogo(selectedModel)} alt={selectedModelDisplayName} className="h-full w-full object-contain" />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[12px] font-semibold leading-4 text-zinc-100">{selectedModelInfo?.name}</span>
-                      <span className="truncate text-[9px] font-medium leading-3 text-zinc-500">{selectedModelInfo?.description}</span>
+                      <span className="truncate text-[12px] font-semibold leading-4 text-zinc-100">{selectedModelDisplayName}</span>
+                      <span className="truncate text-[9px] font-medium leading-3 text-zinc-500">{selectedModelDescription}</span>
                     </span>
                     <ChevronDown
                       size={15}
@@ -8581,9 +8645,11 @@ export default function App() {
                   </button>
                   {modelMenuOpen ? (
                     <div className="absolute inset-x-0 top-[calc(100%+6px)] z-50 space-y-1 overflow-hidden rounded-2xl border border-white/10 bg-[#141414]/95 p-1.5 shadow-2xl backdrop-blur-xl" role="listbox">
-                      {visibleModels.map((item) => {
+                      {selectableModels.map((item) => {
                         const theme = getModelTheme(item.id);
-                        const isActive = selectedModel === item.id;
+                        const isActive = gptVersionOfModel(item.id)
+                          ? item.id === `GPT-image-${selectedGptVersion ?? ''}`
+                          : selectedModel === item.id;
                         return (
                           <button
                             key={item.id}
@@ -8721,6 +8787,32 @@ export default function App() {
                   />
                 </div>
               </section>
+
+              {isGptImage25Family ? (
+                <section className="space-y-1.5">
+                  <div className="text-[10px] font-bold text-zinc-400">{'\u6a21\u5f0f'}</div>
+                  <div className="inline-flex gap-1.5">
+                    <button
+                      type="button"
+                      className={selectedGptVariant === 'flare'
+                        ? 'inline-flex h-8 w-[104px] items-center justify-center whitespace-nowrap rounded-lg border border-white bg-white text-[12px] font-black text-black transition'
+                        : 'inline-flex h-8 w-[104px] items-center justify-center whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] text-[12px] font-black text-zinc-400 transition'}
+                      onClick={() => handleGptVariantSelect('flare')}
+                    >
+                      <span className="block whitespace-nowrap leading-none">Flare</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={selectedGptVariant === 'sunburst'
+                        ? 'inline-flex h-8 w-[104px] items-center justify-center whitespace-nowrap rounded-lg border border-white bg-white text-[12px] font-black text-black transition'
+                        : 'inline-flex h-8 w-[104px] items-center justify-center whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] text-[12px] font-black text-zinc-400 transition'}
+                      onClick={() => handleGptVariantSelect('sunburst')}
+                    >
+                      <span className="block whitespace-nowrap leading-none">Sunburst</span>
+                    </button>
+                  </div>
+                </section>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(180px,0.82fr)]">
                 <section className="space-y-1.5">
