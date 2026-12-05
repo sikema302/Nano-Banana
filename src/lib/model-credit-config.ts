@@ -431,6 +431,29 @@ export function getConfiguredImageCredits(
   return 1;
 }
 
+/**
+ * 是否支持「去AI特征」：GPT 系（image2 / image2.5 / image2.6）的 junliai 渠道。
+ * gpt-image-2-adobe（Adobe Firefly）走独立渠道，不支持。
+ */
+export function supportsDeai(modelId: string): boolean {
+  return modelId === 'gpt-image-2'
+    || modelId === 'GPT-image-2.5-Flare'
+    || modelId === 'GPT-image-2.5-Sunburst'
+    || modelId === 'GPT-image-2.6-Flare'
+    || modelId === 'GPT-image-2.6-Sunburst';
+}
+
+/**
+ * 「去AI特征」加价：GPT 系（image2 / image2.5 / image2.6）的 junliai 渠道，
+ * 按清晰度 1K / 2K / 4K 分别叠加 4 / 6 / 8 积分。gpt-image-2 的 STANDARD 视作 1K。
+ */
+export function getDeaiSurcharge(imageSize: string): number {
+  if (imageSize === '1K' || imageSize === 'STANDARD') return 4;
+  if (imageSize === '2K') return 6;
+  if (imageSize === '4K') return 8;
+  return 0;
+}
+
 /** 视频固定价目基准：10 秒以内按底价计，超过 10 秒每秒追加。 */
 export const VIDEO_BASE_SECONDS = 10;
 

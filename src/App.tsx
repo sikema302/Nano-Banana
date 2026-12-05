@@ -139,6 +139,8 @@ import {
 import {
   DEFAULT_MODEL_CREDIT_PRICING,
   getConfiguredImageCredits,
+  getDeaiSurcharge,
+  supportsDeai,
   getConfiguredVideoCredits,
   getVideoSecondsRange,
   getVideoReferenceImageSurcharge,
@@ -182,6 +184,8 @@ interface UploadPreview {
   mimeType: string;
   data: string;
   previewUrl: string;
+  width?: number;
+  height?: number;
 }
 
 interface DisplayImage extends GeneratedImagePayload {
@@ -676,13 +680,21 @@ function fileToBase64(file: File, maxBytes = 25 * 1024 * 1024, maxMB = 25, fallb
         return;
       }
 
-      resolve({
+      const preview: UploadPreview = {
         id: `${file.name}-${file.lastModified}`,
         name: file.name,
         mimeType: file.type || fallbackMimeType,
         data: reader.result,
         previewUrl: reader.result,
-      });
+      };
+
+      // 读取图片原始尺寸，用于「自定义宽高」按首图自动匹配。
+      const image = new Image();
+      image.onload = () => {
+        resolve({ ...preview, width: image.naturalWidth, height: image.naturalHeight });
+      };
+      image.onerror = () => resolve(preview);
+      image.src = reader.result;
     };
 
     reader.onerror = () => reject(new Error('文件读取失败'));
@@ -894,6 +906,7 @@ function getModelCredits(
     imageSize?: ImageSizeOption;
     quality?: GptQualityOption;
     optimizeChineseText?: boolean;
+    deai?: boolean;
     pricing?: GptImagePricing;
     modelCreditPricing?: ModelCreditPricing;
   },
@@ -901,11 +914,13 @@ function getModelCredits(
   if (!model) return 0;
   const configuredPricing = options?.modelCreditPricing || DEFAULT_MODEL_CREDIT_PRICING;
   if (model.id === 'gpt-image-2') {
-    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || 'STANDARD', options?.quality || 'auto');
+    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || 'STANDARD', options?.quality || 'auto')
+      + (options?.deai ? getDeaiSurcharge(options?.imageSize || 'STANDARD') : 0);
   }
   if (model.id === 'GPT-image-2.5-Flare' || model.id === 'GPT-image-2.5-Sunburst'
     || model.id === 'GPT-image-2.6-Flare' || model.id === 'GPT-image-2.6-Sunburst') {
-    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K', options?.quality || 'auto');
+    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K', options?.quality || 'auto')
+      + (options?.deai ? getDeaiSurcharge(options?.imageSize || '1K') : 0);
   }
   if (model.id === 'gpt-image-2-adobe') {
     return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
@@ -2069,6 +2084,7 @@ function ApiDocsView({
     ['imageSize', 'string', '否', `Nano Banana Pro 支持 1K、2K、4K（默认 2K；1K ${nanoProPricing.oneK} 积分，2K ${nanoProPricing.twoK} 积分，4K ${nanoProPricing.fourK} 积分）；Nano Banana 2.1 支持 1K、2K、4K（默认 1K；1K ${nano21Pricing.oneK} 积分，2K ${nano21Pricing.twoK} 积分，4K ${nano21Pricing.fourK} 积分）；GPT-image-2 支持 STANDARD、2K、4K；GPT-image-2.5 / 2.6 支持 1K、2K、4K（其他值按 1K 处理）；Grok Image 支持 1K、2K（默认 2K）。`],
     ['quality', 'string', '否', 'GPT-image-2 与 GPT-image-2.5 / 2.6 可传 auto、low、medium、high；高质量按高质量档计费，不传按 auto。'],
     ['optimizeChineseText', 'boolean', '否', `Nano Banana Pro 的 AI 增强选项：开启后每张额外增加 ${nanoProPricing.enhancement} 积分，画面细节与中文文字表现更好。Nano Banana 2.1 不支持该参数，传入不额外计费。`],
+    ['deai', 'boolean', '否', '去AI特征：仅 gpt-image-2、GPT-image-2.5 / 2.6 支持，开启后每张按清晰度额外增加积分（STANDARD/1K +4、2K +6、4K +8）。'],
   ];
   const modelRows = [
     { model: 'gpt-image-2', name: 'GPT-image-2', cost: `STANDARD ${gptImagePricing.standard} / 2K ${gptImagePricing.twoK}（高 ${gptImagePricing.twoKHigh}）/ 4K ${gptImagePricing.fourK}（高 ${gptImagePricing.fourKHigh}）`, note: '适合高质量通用生图，支持 quality 参数。' },
@@ -5790,6 +5806,11 @@ export default function App() {
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [dimensions, setDimensions] = useState<DimensionOption>('1:1');
+  const [customSizeActive, setCustomSizeActive] = useState(false);
+  const [customWidth, setCustomWidth] = useState('1024');
+  const [customHeight, setCustomHeight] = useState('1024');
+  const [customSizeHint, setCustomSizeHint] = useState('');
+  const [deai, setDeai] = useState(false);
   const [imageSize, setImageSize] = useState<ImageSizeOption>('STANDARD');
   const [gptQuality, setGptQuality] = useState<GptQualityOption>('auto');
   const [optimizeChineseText, setOptimizeChineseText] = useState(false);
@@ -5902,6 +5923,8 @@ export default function App() {
   const isGptImage2_5 = selectedModel === 'GPT-image-2.5-Flare' || selectedModel === 'GPT-image-2.5-Sunburst';
   const isGptImage2_6 = selectedModel === 'GPT-image-2.6-Flare' || selectedModel === 'GPT-image-2.6-Sunburst';
   const isGptImage25Family = isGptImage2_5 || isGptImage2_6;
+  // 自定义宽高仅对 Banana Pro 与 GPT-image-2.6 开放（上游 junliai 支持按像素尺寸出图）。
+  const supportsCustomSize = isNanoBananaPro || isGptImage2_6;
   const selectedGptVersion = gptVersionOfModel(selectedModel);
   const selectedGptVariant = gptVariantOfModel(selectedModel) ?? 'flare';
   const effectiveOptimizeChineseText = isNanoBananaPro && optimizeChineseText;
@@ -5921,6 +5944,7 @@ export default function App() {
     imageSize,
     quality: gptQuality,
     optimizeChineseText: effectiveOptimizeChineseText,
+    deai,
     pricing: gptImagePricing,
     modelCreditPricing,
   });
@@ -6225,6 +6249,10 @@ export default function App() {
       modelId = fullGptModelId(version, selectedGptVariant);
     }
     setSelectedModel(modelId);
+    setDimensions('1:1');
+    setCustomSizeActive(false);
+    setCustomSizeHint('');
+    setDeai(false);
     if (modelId === 'gpt-image-2') {
       setImageSize('STANDARD');
       setGptQuality('auto');
@@ -6282,8 +6310,19 @@ export default function App() {
 
     const maxRefMB = getMaxReferenceMB(selectedModel);
     const maxRefBytes = maxRefMB * 1024 * 1024;
+    const wasEmpty = references.length === 0;
     const next = await Promise.all(files.slice(0, remaining).map((file) => fileToBase64(file, maxRefBytes, maxRefMB)));
     setReferences((current) => [...current, ...next].slice(0, getMaxReferences(selectedModel)));
+    // 首张参考图：Banana Pro / GPT-image-2.6 自动按原图尺寸匹配自定义宽高。
+    if (wasEmpty && next.length > 0 && supportsCustomSize) {
+      const first = next[0];
+      if (first.width && first.height) {
+        setCustomWidth(String(first.width));
+        setCustomHeight(String(first.height));
+        setCustomSizeActive(true);
+        setCustomSizeHint(`已按首图匹配 ${first.width} × ${first.height}，可手动修改`);
+      }
+    }
   }
 
   async function appendVideoReferenceFiles(files: File[]) {
@@ -7218,6 +7257,15 @@ export default function App() {
       return;
     }
 
+    if (supportsCustomSize && customSizeActive) {
+      const width = Number(customWidth);
+      const height = Number(customHeight);
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+        setNotice('\u8bf7\u586b\u5199\u6709\u6548\u7684\u81ea\u5b9a\u4e49\u5bbd\u9ad8\uff08\u6b63\u6574\u6570\uff09');
+        return;
+      }
+    }
+
     if (!hasEnoughCredits) {
       setGenerationError(`\u5f53\u524d\u6a21\u578b\u79ef\u5206\u4e0d\u8db3\uff0c\u9700\u8981 ${selectedModelCredits * batchCount} \u79ef\u5206\uff0c\u53ef\u7528 ${selectedAvailableCredits} \u79ef\u5206`);
       return;
@@ -7226,13 +7274,17 @@ export default function App() {
     const generationId = globalThis.crypto?.randomUUID?.() || `generation-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const generationPrompt = prompt;
     const generationModel = selectedModel;
-    const generationDimensions = dimensions;
+    const generationDimensions = supportsCustomSize && customSizeActive
+      ? `${customWidth}x${customHeight}`
+      : dimensions;
     const generationImageSize = imageSize;
     const generationQuality = gptQuality;
     const generationOptimizeChineseText = optimizeChineseText;
     const generationBatchCount = batchCount;
     const generationIsNanoBananaPro = isNanoBananaPro;
     const generationShowGptQuality = showGptQuality;
+    const generationSupportsDeai = supportsDeai(selectedModel);
+    const generationDeai = deai;
     const generationReferences: ReferenceUploadInput[] = references.map((item) => ({
       name: item.name,
       mimeType: item.mimeType,
@@ -7293,6 +7345,7 @@ export default function App() {
             imageSize: generationImageSize,
             quality: generationShowGptQuality ? generationQuality : undefined,
             ...getAiEnhancementRequestFlags(generationIsNanoBananaPro ? generationOptimizeChineseText : false),
+            deai: generationSupportsDeai ? generationDeai : undefined,
             reference_images: generationReferences,
           });
           return { index, job };
@@ -8931,13 +8984,37 @@ export default function App() {
                     </div>
                   </section>
                 ) : null}
+
+                {supportsDeai(selectedModel) ? (
+                  <section className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-baseline gap-1.5 text-[11px] font-bold text-zinc-100">
+                        <span>{'\u53bbAI\u7279\u5f81'}</span>
+                        <span className="font-black text-zinc-500">{`(+${getDeaiSurcharge(imageSize)} \u79ef\u5206)`}</span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={deai}
+                        onClick={() => setDeai((current) => !current)}
+                        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                          deai ? 'bg-emerald-500' : 'bg-zinc-300'
+                        }`}
+                      >
+                        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-all ${
+                          deai ? 'left-[22px]' : 'left-0.5'
+                        }`} />
+                      </button>
+                    </div>
+                  </section>
+                ) : null}
               </div>
 
               <section className="space-y-1.5">
                 <div className="text-[10px] font-bold text-zinc-400">{'\u753b\u9762\u6bd4\u4f8b'}</div>
                 <div className="grid grid-cols-4 gap-1.5 md:grid-cols-8">
                   {visibleDimensionOptions.map(({ value, label }) => {
-                    const active = value === dimensions;
+                    const active = !customSizeActive && value === dimensions;
 
                     return (
                       <button
@@ -8948,13 +9025,58 @@ export default function App() {
                               : 'btn-secondary min-h-0 rounded-lg px-2 py-1.5 text-[10px]! font-black! text-zinc-400'
                           }
                         type="button"
-                        onClick={() => setDimensions(value)}
+                        onClick={() => {
+                          setDimensions(value);
+                          setCustomSizeActive(false);
+                        }}
                       >
                         {label}
                       </button>
                     );
                   })}
+                  {supportsCustomSize ? (
+                    <button
+                      className={
+                        customSizeActive
+                          ? 'inline-flex min-h-0 items-center justify-center rounded-lg border border-white bg-white px-2 py-1.5 text-[10px]! font-black! text-black transition'
+                          : 'btn-secondary min-h-0 rounded-lg px-2 py-1.5 text-[10px]! font-black! text-zinc-400'
+                      }
+                      type="button"
+                      onClick={() => setCustomSizeActive(true)}
+                    >
+                      {'\u81ea\u5b9a\u4e49'}
+                    </button>
+                  ) : null}
                 </div>
+                {supportsCustomSize && customSizeActive ? (
+                  <div className="space-y-1.5 rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 text-[10px] font-bold text-zinc-400">{'\u5bbd'}</span>
+                      <input
+                        className="input h-8 w-full min-w-0 px-2 text-[12px] text-zinc-100"
+                        inputMode="numeric"
+                        value={customWidth}
+                        placeholder="\u5bbd\u5ea6"
+                        onChange={(event) => setCustomWidth(event.target.value.replace(/\D/g, ''))}
+                      />
+                      <span className="shrink-0 text-[12px] text-zinc-500">×</span>
+                      <span className="shrink-0 text-[10px] font-bold text-zinc-400">{'\u9ad8'}</span>
+                      <input
+                        className="input h-8 w-full min-w-0 px-2 text-[12px] text-zinc-100"
+                        inputMode="numeric"
+                        value={customHeight}
+                        placeholder="\u9ad8\u5ea6"
+                        onChange={(event) => setCustomHeight(event.target.value.replace(/\D/g, ''))}
+                      />
+                    </div>
+                    {customSizeHint ? (
+                      <div className="flex items-start gap-1 text-[10px] leading-4 text-zinc-500">
+                        <Info size={12} className="mt-0.5 shrink-0" />
+                        <span>{customSizeHint}</span>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
               </div>
 

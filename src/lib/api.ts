@@ -1095,6 +1095,7 @@ export async function startGenerateImageJob(payload: {
   quality?: string;
   optimizeChineseText?: boolean;
   billAiEnhancement?: boolean;
+  deai?: boolean;
   reference_images: ReferenceUploadInput[];
 }) {
   const result = await request<{ job: GenerationJobInfo }>(

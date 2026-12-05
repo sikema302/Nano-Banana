@@ -9,6 +9,8 @@ export type ImageGenerationInput = {
   quality: string;
   optimizeChineseText: boolean;
   images: string[];
+  /** 「去AI特征」：仅 GPT 系（image2 / image2.5 / image2.6）junliai 渠道透传 deai 参数。 */
+  deai?: boolean;
   /** Original data URLs, when available, avoid a local-file HTTP round trip. */
   inlineImages?: string[];
   providerRouting?: 'junliai_only' | 'junliai_dedicated';
@@ -334,6 +336,7 @@ export function createImageProviderRouter(options: RouterOptions) {
           form.set('prompt', input.prompt);
           form.set('size', requestSize(input, upstreamModel));
           form.set('response_format', requestedResponseFormat);
+          if (input.deai) form.set('deai', 'true');
           const imageSources = (input.inlineImages?.length === input.images.length ? input.inlineImages : input.images).slice(0, input.modelId === 'GPT-image-2.5-Flare' || input.modelId === 'GPT-image-2.5-Sunburst'
               || input.modelId === 'GPT-image-2.6-Flare' || input.modelId === 'GPT-image-2.6-Sunburst'
               ? MAX_GPT_IMAGE_25_REFERENCE_IMAGES
@@ -351,6 +354,7 @@ export function createImageProviderRouter(options: RouterOptions) {
             prompt: input.prompt,
             size: requestSize(input, upstreamModel),
             response_format: requestedResponseFormat,
+            ...(input.deai ? { deai: true } : {}),
           });
         }
         return { url: `${baseUrl}${endpoint}`, body };

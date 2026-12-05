@@ -68,6 +68,8 @@ import { normalizePublicApiProviderRouting } from './public-api-routing.js';
 import {
   DEFAULT_MODEL_CREDIT_PRICING,
   getConfiguredImageCredits,
+  getDeaiSurcharge,
+  supportsDeai,
   getConfiguredVideoCredits,
   getVideoReferenceImageSurcharge,
   supportsVideoReferenceImageSurcharge,
@@ -358,6 +360,7 @@ type PublicAsyncGenerationTask = {
   imageSize: string;
   quality?: string;
   optimizeChineseText?: boolean;
+  deai?: boolean;
   providerRouting?: 'junliai_only' | 'junliai_dedicated';
   referenceImages: string[];
   temporaryReferenceImages?: string[];
@@ -2700,6 +2703,13 @@ function normalizeRatio(value: string, modelId: string) {
   };
   const normalizedValue = value.toLowerCase();
   if (pixelRatioAliases[normalizedValue]) return pixelRatioAliases[normalizedValue];
+  // 自定义宽高（WIDTHxHEIGHT）：Banana Pro 与 GPT-image-2.6 支持按像素尺寸出图，直接透传给上游。
+  if (
+    /^\d{1,5}x\d{1,5}$/i.test(normalizedValue)
+    && (modelId === 'Nano_Banana_Pro' || modelId === 'GPT-image-2.6-Flare' || modelId === 'GPT-image-2.6-Sunburst')
+  ) {
+    return normalizedValue;
+  }
   const supported = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
   if (value === 'auto') {
     return modelId === 'gpt-image-2' ? 'auto' : '1:1';
@@ -8835,6 +8845,7 @@ async function start() {
           imageSize: current.imageSize,
           quality: current.quality || '',
           optimizeChineseText: Boolean(current.optimizeChineseText),
+          deai: Boolean(current.deai),
           providerRouting: current.providerRouting,
           images: current.referenceImages,
           requestContext,
@@ -8937,6 +8948,7 @@ async function start() {
     const requestedImageSize = normalizeString(req.body?.imageSize) || inferImageSizeFromAspectRatio(dimensions);
     const requestedQuality = normalizeString(req.body?.quality).toLowerCase();
     const optimizeChineseText = Boolean(req.body?.optimizeChineseText);
+    const deai = Boolean(req.body?.deai);
     const rawReferenceImages = Array.isArray(req.body?.reference_images)
       ? req.body.reference_images
       : Array.isArray(req.body?.images)
@@ -9013,7 +9025,8 @@ async function start() {
       creditsUsed = dedicatedPolicy
         ? dedicatedPolicy.credits
         : getModelCredits(modelId, imageSize, quality)
-          + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveOptimizeChineseText);
+          + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveOptimizeChineseText)
+          + (deai && supportsDeai(modelId) ? getDeaiSurcharge(imageSize) : 0);
       reservedKey = await reservePublicApiKeyCredits(apiKey, creditsUsed, creditBucketForModel(modelId));
 
       const publicTask: PublicAsyncGenerationTask = {
@@ -9034,6 +9047,7 @@ async function start() {
         imageSize,
         quality,
         optimizeChineseText: effectiveOptimizeChineseText,
+        deai: deai && supportsDeai(modelId),
         providerRouting: dedicatedPolicy?.providerRouting,
         referenceImages: Array.from(new Set(referenceImages)),
         temporaryReferenceImages,
@@ -9741,6 +9755,7 @@ async function start() {
     const requestedQuality = normalizeString(req.body?.quality).toLowerCase();
     const optimizeChineseText = Boolean(req.body?.optimizeChineseText);
     const billAiEnhancement = resolveAiEnhancementBillingRequested(req.body || {});
+    const deai = Boolean(req.body?.deai);
     const referenceImagesInput = Array.isArray(req.body?.reference_images)
       ? (req.body.reference_images as ReferenceUploadInput[])
       : [];
@@ -9787,7 +9802,8 @@ async function start() {
       const effectiveOptimizeChineseText = shouldEnhanceNanoBanana(modelId, imageSize, optimizeChineseText);
       const effectiveBillAiEnhancement = shouldEnhanceNanoBanana(modelId, imageSize, billAiEnhancement);
       let creditsUsed = getModelCredits(modelId, imageSize, quality)
-        + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveBillAiEnhancement);
+        + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveBillAiEnhancement)
+        + (deai && supportsDeai(modelId) ? getDeaiSurcharge(imageSize) : 0);
       const creditBucket = creditBucketForModel(modelId);
 
       // Credits check
@@ -9873,6 +9889,7 @@ async function start() {
           imageSize,
           quality,
           optimizeChineseText: effectiveOptimizeChineseText,
+          deai: deai && supportsDeai(modelId),
           images: uniqueModelReferenceImages,
           inlineImages: referenceImagesInput
             .map((item) => normalizeString(item.data))
