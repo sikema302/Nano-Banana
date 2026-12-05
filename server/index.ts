@@ -5930,6 +5930,8 @@ async function callImageGeneration(input: ImageGenerationInput) {
     ...input,
     // AI 增强只参与 PIXORY 计费；图片后端始终接收 false，避免触发其原生增强流程。
     optimizeChineseText: false,
+    // Banana Pro 的「AI增强」在 junliai 侧对应 deai（去AI特征）参数，开启时一并透传。
+    deai: Boolean(input.deai || input.optimizeChineseText),
   };
   if (effectiveInput.providerRouting === 'junliai_dedicated') {
     if (!imageProviderRouter) throw new Error('Junli image provider is unavailable');
