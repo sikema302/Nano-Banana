@@ -50,20 +50,20 @@ test('Nano Banana 2.1 is tiered: 1K 26, 2K and 4K 28', () => {
   assert.deepEqual(legacy.nanoBanana21, { oneK: 26, twoK: 28, fourK: 28 });
 });
 
-test('Nano Banana 3 is tiered like 2.1: 1K 26, 2K and 4K 28', () => {
-  assert.deepEqual(DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3, { oneK: 26, twoK: 28, fourK: 28 });
-  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '1K'), 26);
-  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '2K'), 28);
-  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K'), 28);
+test('Nano Banana 3 is tiered: 1K 30, 2K and 4K 34', () => {
+  assert.deepEqual(DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3, { oneK: 30, twoK: 34, fourK: 34 });
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '1K'), 30);
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '2K'), 34);
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K'), 34);
   // 未指定/未知尺寸按 1K 计价
-  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', ''), 26);
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', ''), 30);
   // quality 参数不影响 3 定价
-  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K', 'high'), 28);
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K', 'high'), 34);
 
-  const pricing = normalizeModelCreditPricing({ nanoBanana3: { oneK: 30, twoK: 31, fourK: 32 } });
-  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '1K'), 30);
-  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '2K'), 31);
-  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '4K'), 32);
+  const pricing = normalizeModelCreditPricing({ nanoBanana3: { oneK: 40, twoK: 41, fourK: 42 } });
+  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '1K'), 40);
+  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '2K'), 41);
+  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '4K'), 42);
 });
 
 test('Grok Image is tiered 1K 20 / 2K 22', () => {

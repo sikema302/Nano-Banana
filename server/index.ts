@@ -1118,7 +1118,7 @@ const models = [
     id: 'Nano_Banana_3',
     name: 'Nano Banana 3',
     description: '谷歌新一代香蕉模型 · 细节与中文文字更准',
-    creditsCost: 26,
+    creditsCost: 30,
   },
   {
     id: 'Grok_Image',

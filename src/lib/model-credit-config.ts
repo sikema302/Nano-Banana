@@ -294,9 +294,9 @@ export const DEFAULT_MODEL_CREDIT_PRICING: ModelCreditPricing = {
     fourK: 28,
   },
   nanoBanana3: {
-    oneK: 26,
-    twoK: 28,
-    fourK: 28,
+    oneK: 30,
+    twoK: 34,
+    fourK: 34,
   },
   grokImage: {
     oneK: 20,
