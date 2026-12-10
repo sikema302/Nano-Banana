@@ -80,5 +80,6 @@ export function refundCreditBalances(balances: CreditBalances, debit: CreditDebi
 export function creditBucketForModel(modelId: string): CreditBucket {
   if (modelId === 'gpt-image-2') return 'gpt';
   if (modelId === 'Nano_Banana_Pro') return 'banana';
+  if (modelId === 'Nano_Banana_3') return 'banana';
   return 'general';
 }

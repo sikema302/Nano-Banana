@@ -691,6 +691,21 @@ const BANANA_21_TIMEOUT_MS = Math.max(
   60_000,
   Number(process.env.BANANA_21_TIMEOUT_MS || process.env.FLUX_BANANA_TIMEOUT_MS || 300_000),
 );
+
+// Banana 3（gemini-nano-banana-3）：与 Banana 2.1 同一上游（Flux / uselg 的 Gemini 原生 generateContent），
+// 默认复用 Flux banana key，可用 BANANA_3_* 单独覆盖。
+const BANANA_3_CHANNEL_ID = 'banana-3';
+const BANANA_3_MODEL = normalizeEnvValue(process.env.BANANA_3_MODEL || 'gemini-nano-banana-3');
+const BANANA_3_API_BASE_URL = normalizeEnvValue(
+  process.env.BANANA_3_API_BASE_URL || process.env.FLUX_BANANA_API_BASE_URL || 'https://api.ai-media.vip',
+);
+const BANANA_3_API_KEY = normalizeEnvValue(
+  process.env.BANANA_3_API_KEY || process.env.FLUX_BANANA_API_KEY,
+);
+const BANANA_3_TIMEOUT_MS = Math.max(
+  60_000,
+  Number(process.env.BANANA_3_TIMEOUT_MS || process.env.FLUX_BANANA_TIMEOUT_MS || 300_000),
+);
 const SCHAT_BASE_URL = normalizeEnvValue(process.env.SCHAT_BASE_URL || 'https://www.schat.top/v1');
 const SCHAT_API_KEY = normalizeEnvValue(process.env.SCHAT_API_KEY);
 const SCHAT_GPT_IMAGE_2_MODEL = normalizeEnvValue(process.env.SCHAT_GPT_IMAGE_2_MODEL || 'gpt-image-2');
@@ -1097,6 +1112,12 @@ const models = [
     id: 'Nano_Banana_2_1',
     name: 'Nano Banana 2.1',
     description: '谷歌最新香蕉模型 · 细节与中文文字更准',
+    creditsCost: 26,
+  },
+  {
+    id: 'Nano_Banana_3',
+    name: 'Nano Banana 3',
+    description: '谷歌新一代香蕉模型 · 细节与中文文字更准',
     creditsCost: 26,
   },
   {
@@ -2448,8 +2469,8 @@ function normalizeImageSize(value: string, modelId: string) {
   if (!isNanoBananaModel(modelId)) return VISIONARY_IMAGE_SIZE;
   if (value === '2K') return '2K';
   if (value === '4K') return '4K';
-  // Banana 2.1 未指定尺寸时默认 1K（与公开文档一致）；Banana Pro 保持历史默认 2K。
-  return modelId === 'Nano_Banana_2_1' ? '1K' : '2K';
+  // Banana 2.1 / 3 未指定尺寸时默认 1K（与公开文档一致）；Banana Pro 保持历史默认 2K。
+  return modelId === 'Nano_Banana_2_1' || modelId === 'Nano_Banana_3' ? '1K' : '2K';
 }
 
 async function normalizeRoutedImageSize(
@@ -2621,6 +2642,14 @@ function normalizeModelId(modelId: string) {
   if (banana21Aliases.some((alias) => normalized === alias || normalized.endsWith(alias))) {
     return 'Nano_Banana_2_1';
   }
+  const banana3Aliases = [
+    'nano-banana-3',
+    'nano_banana_3',
+    'gemini-nano-banana-3',
+  ];
+  if (banana3Aliases.some((alias) => normalized === alias || normalized.endsWith(alias))) {
+    return 'Nano_Banana_3';
+  }
   const bananaAliases = [
     'nano-banana-pro',
     'nano_banana_pro',
@@ -2659,6 +2688,13 @@ function normalizePublicModelId(modelId: string) {
     'gemini-nano-banana-2.1',
   ]);
   if (banana21Aliases.has(normalized)) return 'Nano_Banana_2_1';
+
+  const banana3Aliases = new Set([
+    'nano-banana-3',
+    'nano_banana_3',
+    'gemini-nano-banana-3',
+  ]);
+  if (banana3Aliases.has(normalized)) return 'Nano_Banana_3';
 
   const bananaAliases = new Set([
     'nano-banana-pro',
@@ -5725,6 +5761,39 @@ async function callConfiguredImageChannel(
       },
     );
   }
+  // Banana 3：与 2.1 同为单一上游，走 Gemini 原生 generateContent，不做渠道回落。
+  if (input.modelId === 'Nano_Banana_3' && channelId === BANANA_3_CHANNEL_ID) {
+    if (!BANANA_3_API_KEY) {
+      const error = new Error('Banana 3 upstream key is not configured') as Error & { safeToFallback: boolean };
+      error.safeToFallback = false;
+      throw error;
+    }
+    return callMeasuredImageChannel(
+      input,
+      traceId,
+      `Flux · ${BANANA_3_MODEL}`,
+      BANANA_3_MODEL,
+      async () => {
+        const generated = await generateFluxBanana(
+          {
+            prompt: input.prompt,
+            ratio: input.ratio,
+            imageSize: input.imageSize,
+            images: input.images,
+            inlineImages: input.inlineImages,
+            model: BANANA_3_MODEL,
+          },
+          {
+            baseUrl: BANANA_3_API_BASE_URL,
+            apiKey: BANANA_3_API_KEY,
+            maxConcurrent: FLUX_BANANA_MAX_CONCURRENCY,
+            timeoutMs: BANANA_3_TIMEOUT_MS,
+          },
+        );
+        return generated.source;
+      },
+    );
+  }
   if (input.modelId === 'Nano_Banana_Pro') {
     if (channelId === 'schat-nano-banana-2') {
       return callMeasuredImageChannel(
@@ -5947,6 +6016,10 @@ async function callImageGeneration(input: ImageGenerationInput) {
   // 按产品要求不做渠道回落：失败即报错，由上层退款给用户。
   if (effectiveInput.modelId === 'Nano_Banana_2_1') {
     return callConfiguredImageChannel(effectiveInput, BANANA_21_CHANNEL_ID, crypto.randomUUID());
+  }
+  // Banana 3：同样只有一条上游，失败即报错，由上层退款给用户。
+  if (effectiveInput.modelId === 'Nano_Banana_3') {
+    return callConfiguredImageChannel(effectiveInput, BANANA_3_CHANNEL_ID, crypto.randomUUID());
   }
   const routing = providerRouting ? await providerRouting.get() : DEFAULT_PROVIDER_ROUTING;
   const resolution = routingResolution(effectiveInput.imageSize);
@@ -8111,10 +8184,12 @@ async function start() {
     res.json({
       models: models.map((model) => ({
         ...model,
-        // 默认按模型的默认出图档位给出参考价：GPT-image-2 是 STANDARD，Banana 2.1 默认 1K，其余按 2K。
+        // 默认按模型的默认出图档位给出参考价：GPT-image-2 是 STANDARD，Banana 2.1 / 3 默认 1K，其余按 2K。
         creditsCost: getModelCredits(
           model.id,
-          model.id === 'gpt-image-2' ? 'STANDARD' : model.id === 'Nano_Banana_2_1' ? '1K' : '2K',
+          model.id === 'gpt-image-2' ? 'STANDARD'
+            : model.id === 'Nano_Banana_2_1' || model.id === 'Nano_Banana_3' ? '1K'
+              : '2K',
         ),
       })),
       gptImagePricing: activeModelCreditPricing.gptImage2,

@@ -217,6 +217,7 @@ const defaultModels: ModelInfo[] = [
   { id: 'GPT-image-2.6-Sunburst', name: 'GPT-image-2.6 Sunburst', description: 'OpenAI\u6700\u65b0\u751f\u56fe\u6a21\u578b \u00b7 \u601d\u8003\u66f4\u4e45' },
   { id: 'Nano_Banana_Pro', name: 'Nano Banana Pro', description: '\u8c37\u6b4c\u6700\u5f3a\u751f\u56fe\u6a21\u578b\uff01' },
   { id: 'Nano_Banana_2_1', name: 'Nano Banana 2.1', description: '\u8c37\u6b4c\u6700\u65b0\u9999\u8549\u6a21\u578b \u00b7 \u7ec6\u8282\u4e0e\u4e2d\u6587\u6587\u5b57\u66f4\u51c6' },
+  { id: 'Nano_Banana_3', name: 'Nano Banana 3', description: '\u8c37\u6b4c\u65b0\u4e00\u4ee3\u9999\u8549\u6a21\u578b \u00b7 \u7ec6\u8282\u4e0e\u4e2d\u6587\u6587\u5b57\u66f4\u51c6' },
   { id: 'Grok_Image', name: 'Grok Image', description: 'xAI Grok \u56fe\u50cf\u751f\u6210' },
   { id: 'gpt-image-2-adobe', name: 'gpt-image-2 Adobe', description: 'Adobe Firefly 生图模型' },
 ];
@@ -465,6 +466,8 @@ function displayModelName(modelName: string) {
   }
   if (probe.includes('gpt-image') && probe.includes('adobe')) return 'gpt-image-2 Adobe';
   if (probe.includes('gpt-image') || probe.includes('firefly')) return 'GPT-image-2';
+  if (probe.includes('banana 2.1') || probe.includes('banana-2.1')) return 'Nano Banana 2.1';
+  if (probe.includes('banana 3') || probe.includes('banana-3')) return 'Nano Banana 3';
   if (
     probe.includes('nano-banana') ||
     probe.includes('nano banana') ||
@@ -487,8 +490,8 @@ function isImageResolutionEnabled(
   modelId: string,
   imageSize: string,
 ) {
-  // Banana 2.1 走固定的单一上游，不受后台渠道开关影响，三个尺寸档恒可用。
-  if (modelId === 'Nano_Banana_2_1') return true;
+  // Banana 2.1 / 3 走固定的单一上游，不受后台渠道开关影响，三个尺寸档恒可用。
+  if (modelId === 'Nano_Banana_2_1' || modelId === 'Nano_Banana_3') return true;
   const resolution = imageSize === '2K' || imageSize === '4K' ? imageSize : '1K';
   // GPT-image-2.6 仅开放 GPT_IMAGE_2_6_ENABLED_SIZES 内列出的档位
   if ((modelId === 'GPT-image-2.6-Flare' || modelId === 'GPT-image-2.6-Sunburst')
@@ -937,6 +940,9 @@ function getModelCredits(
   if (model.id === 'Nano_Banana_2_1') {
     return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
   }
+  if (model.id === 'Nano_Banana_3') {
+    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
+  }
   if (model.id === 'Grok_Image') {
     return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '2K');
   }
@@ -952,7 +958,8 @@ function getModelSortOrder(modelId: string) {
   if (modelId === 'GPT-image-2.6-Sunburst') return 4;
   if (modelId === 'Nano_Banana_Pro') return 5;
   if (modelId === 'Nano_Banana_2_1') return 6;
-  if (modelId === 'Grok_Image') return 7;
+  if (modelId === 'Nano_Banana_3') return 7;
+  if (modelId === 'Grok_Image') return 8;
   return 99;
 }
 
@@ -2020,6 +2027,7 @@ function ApiDocsView({
     sunburst: effectivePricing.gptImage26Sunburst,
   };
   const nano21Pricing = effectivePricing.nanoBanana21;
+  const nano3Pricing = effectivePricing.nanoBanana3;
   const nanoProPricing = effectivePricing.nanoBanana;
   const grokImagePricing = effectivePricing.grokImage;
   const submitEndpoint = `${baseUrl}/v1/async/images/generations`;
@@ -2077,13 +2085,13 @@ function ApiDocsView({
   "error": "API Key 额度不足，需要 32，剩余 12"
 }`;
   const requestRows = [
-    ['model', 'string', '是', '支持 gpt-image-2、GPT-image-2.5-Flare、GPT-image-2.5-Sunburst、GPT-image-2.6-Flare、GPT-image-2.6-Sunburst、nano-banana-pro、nano-banana-2.1、grok-image（不区分大小写）。'],
+    ['model', 'string', '是', '支持 gpt-image-2、GPT-image-2.5-Flare、GPT-image-2.5-Sunburst、GPT-image-2.6-Flare、GPT-image-2.6-Sunburst、nano-banana-pro、nano-banana-2.1、nano-banana-3、grok-image（不区分大小写）。'],
     ['prompt', 'string', '是', '图像提示词。建议写清主体、画面、风格、尺寸用途和需要避免的内容。'],
     ['images', 'string[]', '否', `HTTPS 参考图 URL 数组，最多 ${MAX_REFERENCE_IMAGES} 张（GPT-image-2.5 / 2.6 支持 ${MAX_GPT_IMAGE_25_REFERENCE_IMAGES} 张）。`],
     ['aspectRatio', 'string', '否', '比例或常见像素值，例如 1:1、16:9、2048x2048。'],
-    ['imageSize', 'string', '否', `Nano Banana Pro 支持 1K、2K、4K（默认 2K；1K ${nanoProPricing.oneK} 积分，2K ${nanoProPricing.twoK} 积分，4K ${nanoProPricing.fourK} 积分）；Nano Banana 2.1 支持 1K、2K、4K（默认 1K；1K ${nano21Pricing.oneK} 积分，2K ${nano21Pricing.twoK} 积分，4K ${nano21Pricing.fourK} 积分）；GPT-image-2 支持 STANDARD、2K、4K；GPT-image-2.5 / 2.6 支持 1K、2K、4K（其他值按 1K 处理）；Grok Image 支持 1K、2K（默认 2K）。`],
+    ['imageSize', 'string', '否', `Nano Banana Pro 支持 1K、2K、4K（默认 2K；1K ${nanoProPricing.oneK} 积分，2K ${nanoProPricing.twoK} 积分，4K ${nanoProPricing.fourK} 积分）；Nano Banana 2.1 支持 1K、2K、4K（默认 1K；1K ${nano21Pricing.oneK} 积分，2K ${nano21Pricing.twoK} 积分，4K ${nano21Pricing.fourK} 积分）；Nano Banana 3 支持 1K、2K、4K（默认 1K；1K ${nano3Pricing.oneK} 积分，2K ${nano3Pricing.twoK} 积分，4K ${nano3Pricing.fourK} 积分）；GPT-image-2 支持 STANDARD、2K、4K；GPT-image-2.5 / 2.6 支持 1K、2K、4K（其他值按 1K 处理）；Grok Image 支持 1K、2K（默认 2K）。`],
     ['quality', 'string', '否', 'GPT-image-2 与 GPT-image-2.5 / 2.6 可传 auto、low、medium、high；高质量按高质量档计费，不传按 auto。'],
-    ['optimizeChineseText', 'boolean', '否', `Nano Banana Pro 的 AI 增强选项：开启后每张额外增加 ${nanoProPricing.enhancement} 积分，画面细节与中文文字表现更好。Nano Banana 2.1 不支持该参数，传入不额外计费。`],
+    ['optimizeChineseText', 'boolean', '否', `Nano Banana Pro 的 AI 增强选项：开启后每张额外增加 ${nanoProPricing.enhancement} 积分，画面细节与中文文字表现更好。Nano Banana 2.1 / 3 不支持该参数，传入不额外计费。`],
     ['deai', 'boolean', '否', '去AI特征：仅 gpt-image-2、GPT-image-2.5 / 2.6 支持，开启后每张按清晰度额外增加积分（STANDARD/1K +4、2K +6、4K +8）。'],
   ];
   const modelRows = [
@@ -2094,6 +2102,7 @@ function ApiDocsView({
     { model: 'GPT-image-2.6-Sunburst', name: 'GPT-image-2.6 Sunburst', cost: `1K ${gptImage26Pricing.sunburst.standard} / 2K ${gptImage26Pricing.sunburst.twoK}（高 ${gptImage26Pricing.sunburst.twoKHigh}）/ 4K ${gptImage26Pricing.sunburst.fourK}（高 ${gptImage26Pricing.sunburst.fourKHigh}）`, note: 'OpenAI 最新一代生图模型 · 思考更久；imageSize 传 1K / 2K / 4K，支持 quality 参数。' },
     { model: 'nano-banana-pro', name: 'Nano Banana Pro', cost: `1K ${nanoProPricing.oneK} / 2K ${nanoProPricing.twoK} / 4K ${nanoProPricing.fourK}；AI 增强 +${nanoProPricing.enhancement}`, note: '开启 AI 增强后画面细节与中文文字表现更好；API Key 与网站使用相同的生成配置。' },
     { model: 'nano-banana-2.1', name: 'Nano Banana 2.1', cost: `1K ${nano21Pricing.oneK} / 2K ${nano21Pricing.twoK} / 4K ${nano21Pricing.fourK}`, note: '按尺寸分档计价，不支持 AI 增强；任务失败会直接返回错误并自动退回积分。' },
+    { model: 'nano-banana-3', name: 'Nano Banana 3', cost: `1K ${nano3Pricing.oneK} / 2K ${nano3Pricing.twoK} / 4K ${nano3Pricing.fourK}`, note: '按尺寸分档计价，不支持 AI 增强；任务失败会直接返回错误并自动退回积分。' },
     { model: 'grok-image', name: 'Grok Image', cost: `1K ${grokImagePricing.oneK} / 2K ${grokImagePricing.twoK}`, note: 'xAI Grok 图像生成；imageSize 仅支持 1K / 2K，最多 3 张参考图。' },
   ];
   const gptPixelGroups = [
@@ -2217,6 +2226,15 @@ function ApiDocsView({
       note: '谷歌最新香蕉模型 · 细节与中文文字更准。任务失败会直接返回错误并自动退回积分。',
     },
     {
+      model: 'nano-banana-3',
+      rows: [
+        ['1K 基础生成', `${nano3Pricing.oneK} 点 / 张`, 'imageSize=1K，或不传（默认按 1K 处理）'],
+        ['2K 基础生成', `${nano3Pricing.twoK} 点 / 张`, 'imageSize=2K'],
+        ['4K 基础生成', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=4K'],
+      ],
+      note: '谷歌新一代香蕉模型 · 细节与中文文字更准。任务失败会直接返回错误并自动退回积分。',
+    },
+    {
       model: 'grok-image',
       rows: [
         ['1K 基础生成', `${grokImagePricing.oneK} 点 / 张`, 'imageSize=1K'],
@@ -2256,6 +2274,31 @@ function ApiDocsView({
       ),
       bullets: [
         `imageSize 仅支持 1K / 2K / 4K，默认 1K：1K 扣 ${nano21Pricing.oneK} 积分，2K 扣 ${nano21Pricing.twoK} 积分，4K 扣 ${nano21Pricing.fourK} 积分。`,
+        '不支持 AI 增强：传 optimizeChineseText 不会额外加价。',
+        `参考图最多 ${MAX_REFERENCE_IMAGES} 张，HTTPS 图片 URL 或 Base64（单张不超过 ${MAX_REFERENCE_IMAGE_MB}MB）。`,
+        '任务失败会直接返回错误，并自动退回全部预扣积分。',
+      ],
+    },
+    {
+      id: 'nano-banana-3',
+      label: 'Nano Banana 3 接口',
+      title: 'Nano Banana 3 图像生成',
+      subtitle: '谷歌新一代香蕉模型，细节与中文文字更准。请求结构与 Nano Banana Pro 完全一致，model 传 nano-banana-3 即可（也接受 gemini-nano-banana-3）。',
+      model: 'nano-banana-3',
+      endpointPath: '/v1/async/images/generations',
+      request: JSON.stringify(
+        {
+          model: 'nano-banana-3',
+          prompt: '将两张参考图融合成一张高级感产品海报，保留主体轮廓和品牌色',
+          images: ['https://example.com/reference-1.png', 'https://example.com/reference-2.png'],
+          aspectRatio: '1:1',
+          imageSize: '2K',
+        },
+        null,
+        2,
+      ),
+      bullets: [
+        `imageSize 仅支持 1K / 2K / 4K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K 扣 ${nano3Pricing.fourK} 积分。`,
         '不支持 AI 增强：传 optimizeChineseText 不会额外加价。',
         `参考图最多 ${MAX_REFERENCE_IMAGES} 张，HTTPS 图片 URL 或 Base64（单张不超过 ${MAX_REFERENCE_IMAGE_MB}MB）。`,
         '任务失败会直接返回错误，并自动退回全部预扣积分。',
@@ -2354,11 +2397,12 @@ function ApiDocsView({
     ['3', '价格指南', 'pricing'],
     ['4', 'Nano Banana Pro 接口', 'nano-banana'],
     ['5', 'Nano Banana 2.1 接口', 'nano-banana-2-1'],
-    ['6', 'GPT-Image-2 接口', 'gpt-image-2'],
-    ['7', 'GPT-Image-2.5 接口', 'gpt-image-2-5'],
-    ['8', 'Grok Image 接口', 'grok-image'],
+    ['6', 'Nano Banana 3 接口', 'nano-banana-3'],
+    ['7', 'GPT-Image-2 接口', 'gpt-image-2'],
+    ['8', 'GPT-Image-2.5 接口', 'gpt-image-2-5'],
+    ['9', 'Grok Image 接口', 'grok-image'],
   ];
-  docNavigation.push(['9', '\u6211\u7684 API Keys', 'developer-center']);
+  docNavigation.push(['10', '\u6211\u7684 API Keys', 'developer-center']);
 
   function handleDocsScroll() {
     const container = docsScrollRef.current;
@@ -2695,6 +2739,7 @@ console.log(task.results[0].url);`;
                 if (section.id === 'gpt-image-2-5') return item.model === 'GPT-image-2.5-Flare' || item.model === 'GPT-image-2.5-Sunburst';
                 if (section.id === 'gpt-image-2-6') return item.model === 'GPT-image-2.6-Flare' || item.model === 'GPT-image-2.6-Sunburst';
                 if (section.id === 'nano-banana-2-1') return item.model === 'nano-banana-2.1';
+                if (section.id === 'nano-banana-3') return item.model === 'nano-banana-3';
                 if (section.id === 'grok-image') return item.model === 'grok-image';
                 return item.model === 'nano-banana-pro';
               });
@@ -3604,6 +3649,9 @@ function AdminModelCreditPanel({
   const setBanana21 = (key: keyof ModelCreditPricing['nanoBanana21'], value: number) => {
     setDraft((current) => ({ ...current, nanoBanana21: { ...current.nanoBanana21, [key]: value } }));
   };
+  const setBanana3 = (key: keyof ModelCreditPricing['nanoBanana3'], value: number) => {
+    setDraft((current) => ({ ...current, nanoBanana3: { ...current.nanoBanana3, [key]: value } }));
+  };
   const setGpt25Flare = (key: keyof ModelCreditPricing['gptImage25Flare'], value: number) => {
     setDraft((current) => ({ ...current, gptImage25Flare: { ...current.gptImage25Flare, [key]: value } }));
   };
@@ -3748,6 +3796,16 @@ function AdminModelCreditPanel({
             {row('1K', '默认档位', creditInput(draft.nanoBanana21.oneK, (value) => setBanana21('oneK', value)))}
             {row('2K', '标准档位', creditInput(draft.nanoBanana21.twoK, (value) => setBanana21('twoK', value)))}
             {row('4K', '高清档位', creditInput(draft.nanoBanana21.fourK, (value) => setBanana21('fourK', value)))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-white/8 bg-white/[0.025] p-4">
+          <h3 className="font-black text-teal-100">Nano Banana 3</h3>
+          <p className="mt-1 text-[11px] text-zinc-500">扣 Banana 专用积分，不足部分自动扣通用积分；单一上游，不支持 AI 增强加价。</p>
+          <div className="mt-3">
+            {row('1K', '默认档位', creditInput(draft.nanoBanana3.oneK, (value) => setBanana3('oneK', value)))}
+            {row('2K', '标准档位', creditInput(draft.nanoBanana3.twoK, (value) => setBanana3('twoK', value)))}
+            {row('4K', '高清档位', creditInput(draft.nanoBanana3.fourK, (value) => setBanana3('fourK', value)))}
           </div>
         </section>
 
@@ -6484,8 +6542,10 @@ export default function App() {
       ? 'Grok_Image'
       : normalizedName.includes('banana 2.1')
         ? 'Nano_Banana_2_1'
-        : normalizedName.includes('nano banana')
-          ? 'Nano_Banana_Pro'
+        : normalizedName.includes('banana 3')
+          ? 'Nano_Banana_3'
+          : normalizedName.includes('nano banana')
+            ? 'Nano_Banana_Pro'
           : normalizedName.includes('gpt-image-2.6')
             ? (normalizedName.includes('sunburst') ? 'GPT-image-2.6-Sunburst' : 'GPT-image-2.6-Flare')
             : normalizedName.includes('gpt-image-2.5')

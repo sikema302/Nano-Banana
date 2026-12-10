@@ -227,8 +227,8 @@ function getCredits(
       : 0;
     return base + enhancementCredits;
   }
-  // Banana 2.1 按尺寸分档（1K 26 / 2K 28 / 4K 28），不叠加 AI 增强。
-  if (model.id === 'Nano_Banana_2_1') {
+  // Banana 2.1 / 3 按尺寸分档，不叠加 AI 增强。
+  if (model.id === 'Nano_Banana_2_1' || model.id === 'Nano_Banana_3') {
     return getConfiguredImageCredits(modelCreditPricing, model.id, imageSize, quality);
   }
   // Grok Image 只有 1K / 2K 两档，其余尺寸按 2K 计价。
@@ -455,6 +455,7 @@ export default function BatchCreateView({
       || item.id === 'GPT-image-2.6-Sunburst'
       || item.id === 'Nano_Banana_Pro'
       || item.id === 'Nano_Banana_2_1'
+      || item.id === 'Nano_Banana_3'
       || item.id === 'Grok_Image'),
     [models],
   );
@@ -484,8 +485,8 @@ export default function BatchCreateView({
 
   const model = availableModels.find((item) => item.id === selectedModel) || availableModels[0];
   const isNano = model ? isNanoBananaModel(model.id) : false;
-  // Banana 2.1 只有一条固定上游，尺寸档不受后台渠道开关影响；AI 增强仍只有 Pro 支持。
-  const isNano21 = model?.id === 'Nano_Banana_2_1';
+  // Banana 2.1 / 3 只有一条固定上游，尺寸档不受后台渠道开关影响；AI 增强仍只有 Pro 支持。
+  const isSingleUpstreamNano = model?.id === 'Nano_Banana_2_1' || model?.id === 'Nano_Banana_3';
   const isGpt25 = model ? isGpt25Model(model.id) : false;
   const isGpt26 = model ? isGpt26Model(model.id) : false;
   const isGpt25Family = isGpt25 || isGpt26;
@@ -518,7 +519,9 @@ export default function BatchCreateView({
       ? 'banana'
       : model?.id === 'Nano_Banana_2_1'
         ? 'banana'
-        : 'general';
+        : model?.id === 'Nano_Banana_3'
+          ? 'banana'
+          : 'general';
   const creditsRemaining = user?.creditBalances
     ? creditBucket === 'general'
       ? user.creditBalances.general
@@ -545,7 +548,7 @@ export default function BatchCreateView({
     : isGrok
       ? aspectOptions.filter((value) => value !== '21:9')
       : aspectOptions;
-  const resolutionOptions: ImageSize[] = isNano21
+  const resolutionOptions: ImageSize[] = isSingleUpstreamNano
     ? (['1K', '2K', '4K'] as ImageSize[])
     : isNano
       ? (['1K', '2K', '4K'] as ImageSize[]).filter((resolution) =>
@@ -673,8 +676,8 @@ export default function BatchCreateView({
         ...item,
         priorityAspect: item.priorityAspect === '21:9' ? '' : item.priorityAspect,
       })));
-    } else if (modelId === 'Nano_Banana_2_1') {
-      // Banana 2.1 单上游、三档尺寸恒可用，默认 1K；不支持 AI 增强。
+    } else if (modelId === 'Nano_Banana_2_1' || modelId === 'Nano_Banana_3') {
+      // Banana 2.1 / 3 单上游、三档尺寸恒可用，默认 1K；不支持 AI 增强。
       setImageSize('1K');
       setQuality('auto');
       setOptimizeChineseText(false);

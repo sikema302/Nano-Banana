@@ -22,6 +22,13 @@ export type NanoBanana21CreditPricing = {
   fourK: number;
 };
 
+/** Banana 3：与 2.1 同结构，按尺寸分档计价，不支持 AI 增强加价。 */
+export type NanoBanana3CreditPricing = {
+  oneK: number;
+  twoK: number;
+  fourK: number;
+};
+
 /** Grok Image：只有 1K / 2K 两档。 */
 export type GrokImageCreditPricing = {
   oneK: number;
@@ -185,6 +192,7 @@ export const GENERATION_RECORD_MODEL_FILTERS: Array<{ label: string; modelIds: s
   { label: 'GPT-image-2.6 Sunburst', modelIds: ['GPT-image-2.6-Sunburst'] },
   { label: 'Nano Banana Pro', modelIds: ['Nano_Banana_Pro'] },
   { label: 'Nano Banana 2.1', modelIds: ['Nano_Banana_2_1'] },
+  { label: 'Nano Banana 3', modelIds: ['Nano_Banana_3'] },
   { label: 'Grok Image', modelIds: ['Grok_Image', 'grok-image', 'grok_image'] },
   { label: 'MiniMax H3', modelIds: ['全参MinimaxH3', 'minimax_h3', 'minimax-h3'] },
   { label: 'MiniMax H3 768p', modelIds: ['minimax_h3-768p', 'minimax-h3-768p'] },
@@ -245,6 +253,7 @@ export type ModelCreditPricing = {
   gptImage2Adobe: GptImage2AdobeCreditPricing;
   nanoBanana: NanoBananaCreditPricing;
   nanoBanana21: NanoBanana21CreditPricing;
+  nanoBanana3: NanoBanana3CreditPricing;
   grokImage: GrokImageCreditPricing;
   video: VideoCreditPricing;
   updatedAt: string;
@@ -280,6 +289,11 @@ export const DEFAULT_MODEL_CREDIT_PRICING: ModelCreditPricing = {
     enhancement: 8,
   },
   nanoBanana21: {
+    oneK: 26,
+    twoK: 28,
+    fourK: 28,
+  },
+  nanoBanana3: {
     oneK: 26,
     twoK: 28,
     fourK: 28,
@@ -326,6 +340,10 @@ export function normalizeModelCreditPricing(value: unknown): ModelCreditPricing 
     source.nanoBanana21 && typeof source.nanoBanana21 === 'object'
       ? source.nanoBanana21 as Partial<NanoBanana21CreditPricing>
       : {};
+  const nanoBanana3: Partial<NanoBanana3CreditPricing> =
+    source.nanoBanana3 && typeof source.nanoBanana3 === 'object'
+      ? source.nanoBanana3 as Partial<NanoBanana3CreditPricing>
+      : {};
   const grokImage: Partial<GrokImageCreditPricing> =
     source.grokImage && typeof source.grokImage === 'object'
       ? source.grokImage as Partial<GrokImageCreditPricing>
@@ -359,6 +377,11 @@ export function normalizeModelCreditPricing(value: unknown): ModelCreditPricing 
       oneK: positiveCredit(nanoBanana21.oneK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana21.oneK),
       twoK: positiveCredit(nanoBanana21.twoK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana21.twoK),
       fourK: positiveCredit(nanoBanana21.fourK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana21.fourK),
+    },
+    nanoBanana3: {
+      oneK: positiveCredit(nanoBanana3.oneK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.oneK),
+      twoK: positiveCredit(nanoBanana3.twoK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.twoK),
+      fourK: positiveCredit(nanoBanana3.fourK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.fourK),
     },
     grokImage: {
       oneK: positiveCredit(grokImage.oneK, DEFAULT_MODEL_CREDIT_PRICING.grokImage.oneK),
@@ -423,6 +446,12 @@ export function getConfiguredImageCredits(
     if (imageSize === '2K') return pricing.nanoBanana21.twoK;
     if (imageSize === '4K') return pricing.nanoBanana21.fourK;
     return pricing.nanoBanana21.oneK;
+  }
+  // Banana 3 与 2.1 同结构，按尺寸分档计价，不支持 AI 增强加价。
+  if (modelId === 'Nano_Banana_3') {
+    if (imageSize === '2K') return pricing.nanoBanana3.twoK;
+    if (imageSize === '4K') return pricing.nanoBanana3.fourK;
+    return pricing.nanoBanana3.oneK;
   }
   // Grok Image 只有 1K / 2K 两档，其余尺寸按 2K 计价。
   if (modelId === 'Grok_Image') {

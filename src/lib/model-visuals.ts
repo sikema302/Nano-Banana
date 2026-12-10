@@ -12,6 +12,7 @@ const MODEL_THEME: Record<string, { glow: string }> = {
   'GPT-image-2.6': { glow: 'rgba(168,85,247,0.45)' },
   Nano_Banana_Pro: { glow: 'rgba(16,185,129,0.45)' },
   Nano_Banana_2_1: { glow: 'rgba(20,184,166,0.45)' },
+  Nano_Banana_3: { glow: 'rgba(45,212,191,0.5)' },
   Grok_Image: { glow: 'rgba(148,163,184,0.5)' },
   'gpt-image-2-adobe': { glow: 'rgba(56,189,248,0.45)' },
 };
