@@ -11082,6 +11082,12 @@ async function start() {
     }
   }
 
+  // 单文件下载的 R2 远程转发兜底：响应头阶段超时 + 瞬时网络错误/5xx 有限重试，
+  // 避免上游 R2 偶发抖动导致整次下载失败（此前这里是无超时的裸 fetch）。
+  const SINGLE_DOWNLOAD_TIMEOUT_MS = 60_000;
+  const SINGLE_DOWNLOAD_MAX_ATTEMPTS = 3;
+  const SINGLE_DOWNLOAD_RETRY_DELAY_MS = 400;
+
   app.post('/api/user/assets/download', requireDownloadAuth, async (req, res) => {
     const requestedSource = normalizeString(req.body?.source) || normalizeString(req.query?.source);
     if (!requestedSource) {
@@ -11146,17 +11152,46 @@ async function start() {
         }
       }
 
-      // 远程对象（R2）：流式转发，上游边下边发，不再整图读进内存
+      // 远程对象（R2）：流式转发，上游边下边发，不再整图读进内存。
+      // 连接/响应头阶段带超时，并对瞬时网络错误与 5xx/429 做有限重试。
       const remoteUrl = resolveRemoteAssetUrl(req, storedSource);
       if (!remoteUrl) {
         sendDownloadFailure(req, res, 404, '文件不存在或已过期');
         return;
       }
-      const upstream = await fetch(remoteUrl);
+      let upstream: Awaited<ReturnType<typeof pooledFetch>> | null = null;
+      let lastStatus = 0;
+      let lastDownloadError: unknown = null;
+      for (let attempt = 0; attempt < SINGLE_DOWNLOAD_MAX_ATTEMPTS; attempt += 1) {
+        try {
+          const candidate = await pooledFetch(remoteUrl, {}, {
+            baseUrl: new URL(remoteUrl).origin,
+            timeoutMs: SINGLE_DOWNLOAD_TIMEOUT_MS,
+          });
+          lastStatus = candidate.status;
+          if (candidate.ok) {
+            upstream = candidate;
+            break;
+          }
+          // 4xx（除 429）说明对象缺失/无权限，重试无意义，直接终止。
+          if (candidate.status < 500 && candidate.status !== 429) break;
+        } catch (error) {
+          lastDownloadError = error;
+        }
+        if (attempt < SINGLE_DOWNLOAD_MAX_ATTEMPTS - 1) {
+          await new Promise((resolve) => setTimeout(resolve, SINGLE_DOWNLOAD_RETRY_DELAY_MS * (attempt + 1)));
+        }
+      }
+      if (!upstream) {
+        if (lastDownloadError) console.error('[asset-download] remote fetch failed:', lastDownloadError);
+        const notFound = lastStatus > 0 && lastStatus < 500 && lastStatus !== 429;
+        sendDownloadFailure(req, res, notFound ? 404 : 502, notFound ? '文件不存在或已过期' : '下载失败，请稍后重试');
+        return;
+      }
       const readMs = Date.now() - startedAt - lookupMs;
       const upstreamType = normalizeString(upstream.headers.get('content-type')).split(';')[0].toLowerCase();
       const contentType = /^(?:image|video)\//.test(upstreamType) ? upstreamType : mimeTypeFromImagePath(remoteUrl);
-      if (!upstream.ok || !upstream.body || !/^(?:image|video)\//.test(contentType)) {
+      if (!upstream.body || !/^(?:image|video)\//.test(contentType)) {
         sendDownloadFailure(req, res, 404, '文件不存在或已过期');
         return;
       }
