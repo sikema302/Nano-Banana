@@ -1032,7 +1032,7 @@ function StageCard({
   return (
     <article className="stage-card relative flex min-h-[88px] flex-col overflow-hidden rounded-[22px] border border-white/8 bg-[linear-gradient(180deg,rgba(12,12,14,0.98)_0%,rgba(8,8,10,0.98)_100%)] p-2.5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.025)] sm:min-h-[88px] sm:flex-row sm:p-3">
       <div
-        className={`relative h-40 w-full shrink-0 overflow-hidden rounded-[18px] border sm:h-full sm:w-[62px] ${
+        className={`relative h-40 w-full shrink-0 overflow-hidden rounded-[18px] border sm:h-auto sm:w-[62px] sm:self-stretch ${
           loading ? 'border-pink-300/25 bg-pink-300/10' : item ? 'border-white/8 bg-black/45' : 'border-transparent bg-[rgba(0,0,0,0.28)]'
         }`}
       >
