@@ -138,6 +138,7 @@ import {
 } from './lib/model-pricing';
 import {
   DEFAULT_MODEL_CREDIT_PRICING,
+  banana3LayerCount,
   getConfiguredImageCredits,
   getDeaiSurcharge,
   supportsDeai,
@@ -913,6 +914,8 @@ function getModelCredits(
     deai?: boolean;
     pricing?: GptImagePricing;
     modelCreditPricing?: ModelCreditPricing;
+    prompt?: string;
+    background?: string;
   },
 ) {
   if (!model) return 0;
@@ -942,7 +945,10 @@ function getModelCredits(
     return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
   }
   if (model.id === 'Nano_Banana_3') {
-    return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
+    const base = getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '1K');
+    // 拆图层（background=AUTO）按张计费：单张价 × 拆分层数。
+    if (options?.background === 'AUTO') return base * banana3LayerCount(options?.prompt || '');
+    return base;
   }
   if (model.id === 'Grok_Image') {
     return getConfiguredImageCredits(configuredPricing, model.id, options?.imageSize || '2K');
@@ -2103,7 +2109,7 @@ function ApiDocsView({
     { model: 'GPT-image-2.6-Sunburst', name: 'GPT-image-2.6 Sunburst', cost: `1K ${gptImage26Pricing.sunburst.standard} / 2K ${gptImage26Pricing.sunburst.twoK}（高 ${gptImage26Pricing.sunburst.twoKHigh}）/ 4K ${gptImage26Pricing.sunburst.fourK}（高 ${gptImage26Pricing.sunburst.fourKHigh}）`, note: 'OpenAI 最新一代生图模型 · 思考更久；imageSize 传 1K / 2K / 4K，支持 quality 参数。' },
     { model: 'nano-banana-pro', name: 'Nano Banana Pro', cost: `1K ${nanoProPricing.oneK} / 2K ${nanoProPricing.twoK} / 4K ${nanoProPricing.fourK}；AI 增强 +${nanoProPricing.enhancement}`, note: '开启 AI 增强后画面细节与中文文字表现更好；API Key 与网站使用相同的生成配置。' },
     { model: 'nano-banana-2.1', name: 'Nano Banana 2.1', cost: `1K ${nano21Pricing.oneK} / 2K ${nano21Pricing.twoK} / 4K ${nano21Pricing.fourK}`, note: '按尺寸分档计价，不支持 AI 增强；任务失败会直接返回错误并自动退回积分。' },
-    { model: 'nano-banana-3', name: 'Nano Banana 3', cost: `1K ${nano3Pricing.oneK} / 2K ${nano3Pricing.twoK} / 4K ${nano3Pricing.fourK}`, note: '按尺寸分档计价，不支持 AI 增强；任务失败会直接返回错误并自动退回积分。' },
+    { model: 'nano-banana-3', name: 'Nano Banana 3', cost: `1K ${nano3Pricing.oneK} / 2K ${nano3Pricing.twoK} / 4K ${nano3Pricing.fourK} / 8K ${nano3Pricing.eightK}`, note: '按尺寸分档计价，不支持 AI 增强；任务失败会直接返回错误并自动退回积分。' },
     { model: 'grok-image', name: 'Grok Image', cost: `1K ${grokImagePricing.oneK} / 2K ${grokImagePricing.twoK}`, note: 'xAI Grok 图像生成；imageSize 仅支持 1K / 2K，最多 3 张参考图。' },
   ];
   const gptPixelGroups = [
@@ -2232,7 +2238,7 @@ function ApiDocsView({
         ['1K 基础生成', `${nano3Pricing.oneK} 点 / 张`, 'imageSize=1K，或不传（默认按 1K 处理）'],
         ['2K 基础生成', `${nano3Pricing.twoK} 点 / 张`, 'imageSize=2K'],
         ['4K 基础生成', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=4K'],
-        ['8K 超高清', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=8K（与 4K 同档）'],
+        ['8K 超高清', `${nano3Pricing.eightK} 点 / 张`, 'imageSize=8K'],
       ],
       note: '谷歌新一代香蕉模型 · 细节与中文文字更准。任务失败会直接返回错误并自动退回积分。',
     },
@@ -2301,8 +2307,8 @@ function ApiDocsView({
         2,
       ),
       bullets: [
-        `imageSize 支持 1K / 2K / 4K / 8K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K / 8K 扣 ${nano3Pricing.fourK} 积分（8K 与 4K 同档）。`,
-        'background 传 TRANSPARENT 生成透明背景或抠出物体；传 AUTO 拆成独立图层（拆层数在 prompt 中说明，如「拆成3张独立图层」）。',
+        `imageSize 支持 1K / 2K / 4K / 8K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K 扣 ${nano3Pricing.fourK} 积分，8K 扣 ${nano3Pricing.eightK} 积分。`,
+        'background 传 TRANSPARENT 生成透明背景或抠出物体；传 AUTO 拆成独立图层（拆层数在 prompt 中说明，如「拆成3张独立图层」），拆出 N 张按 N 张计费。',
         '蒙版编辑：images 传原图，mask 传黑白 PNG 蒙版（与原图尺寸一致），只修改蒙版白色区域；mask 支持 HTTPS URL 或 Base64。',
         '4K→8K 放大：task 传 UPSCALE、imageSize 传 8K，只传原图（images）不写 prompt，无需 aspectRatio。',
         '不支持 AI 增强：传 optimizeChineseText 不会额外加价。',
@@ -3812,6 +3818,7 @@ function AdminModelCreditPanel({
             {row('1K', '默认档位', creditInput(draft.nanoBanana3.oneK, (value) => setBanana3('oneK', value)))}
             {row('2K', '标准档位', creditInput(draft.nanoBanana3.twoK, (value) => setBanana3('twoK', value)))}
             {row('4K', '高清档位', creditInput(draft.nanoBanana3.fourK, (value) => setBanana3('fourK', value)))}
+            {row('8K', '超高清档位', creditInput(draft.nanoBanana3.eightK, (value) => setBanana3('eightK', value)))}
           </div>
         </section>
 
@@ -6014,6 +6021,8 @@ export default function App() {
     deai,
     pricing: gptImagePricing,
     modelCreditPricing,
+    prompt,
+    background: banana3Mode === 'transparent' ? 'TRANSPARENT' : banana3Mode === 'layers' ? 'AUTO' : undefined,
   });
   const selectedResolutionOptions = isNanoBanana || isGptImage25Family ? imageSizeOptions : gptImageSizeOptions;
   const visibleResolutionOptions = selectedModel === 'Nano_Banana_3'
@@ -8849,7 +8858,14 @@ export default function App() {
                               ) : null}
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="truncate text-[13px] font-semibold text-zinc-100">{item.name}</span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="truncate text-[13px] font-semibold text-zinc-100">{item.name}</span>
+                                {item.id === 'Nano_Banana_3' ? (
+                                  <span className="shrink-0 rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-bold leading-none text-violet-300 ring-1 ring-violet-500/40">
+                                    {'\u6700\u65b0'}
+                                  </span>
+                                ) : null}
+                              </span>
                               <span className="mt-0.5 block truncate text-[10px] font-medium text-zinc-500">{item.description}</span>
                             </span>
                           </button>
@@ -8931,8 +8947,7 @@ export default function App() {
                       { value: 'default' as const, label: '\u9ed8\u8ba4\u751f\u56fe' },
                       { value: 'transparent' as const, label: '\u900f\u660e / \u62a0\u56fe' },
                       { value: 'layers' as const, label: '\u62c6\u56fe\u5c42' },
-                      { value: 'mask' as const, label: '\u8492\u7248\u7f16\u8f91' },
-                      { value: 'upscale' as const, label: '4K\u21928K \u653e\u5927' },
+                      { value: 'mask' as const, label: '\u8499\u7248\u7f16\u8f91' },
                     ]).map((item) => {
                       const active = banana3Mode === item.value;
                       return (
@@ -8943,7 +8958,7 @@ export default function App() {
                           className={
                             active
                               ? 'inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg border border-white bg-white px-2.5 text-[12px] font-black text-black transition'
-                              : 'btn-secondary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-[12px] font-black text-zinc-400'
+                              : 'inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[12px] font-black text-zinc-400 transition'
                           }
                         >
                           <span className="block whitespace-nowrap leading-none">{item.label}</span>
@@ -8956,21 +8971,18 @@ export default function App() {
                     <p className="text-[10px] leading-4 text-zinc-500">{'生成透明背景图或抠出图中物体：请在图示提示词中写明「透明背景 / 只保留图中物体」等要求。'}</p>
                   ) : null}
                   {banana3Mode === 'layers' ? (
-                    <p className="text-[10px] leading-4 text-zinc-500">{'拆成独立图层：请在提示词中写明拆分层数，如「拆成3张独立图层：背景、物体、文字」。'}</p>
-                  ) : null}
-                  {banana3Mode === 'upscale' ? (
-                    <p className="text-[10px] leading-4 text-zinc-500">{'4K 放大到 8K：只上传原图即可，无需填写提示词。'}</p>
+                    <p className="text-[10px] leading-4 text-zinc-500">{'拆成独立图层：请在提示词中写明拆分层数，如「拆成3张独立图层：背景、物体、文字」。拆出几张按几张计费。'}</p>
                   ) : null}
 
                   {banana3Mode === 'mask' ? (
                     <div className="flex items-center gap-2">
-                      <label className="btn-secondary flex h-[48px] w-[48px] cursor-pointer flex-col items-center justify-center rounded-xl border-dashed p-0 text-zinc-500 hover:text-white">
+                      <label className="btn-secondary flex h-[64px] w-[64px] cursor-pointer flex-col items-center justify-center rounded-xl border-dashed p-0 text-zinc-500 hover:text-white">
                         <input className="hidden" type="file" accept="image/*" onChange={handleMaskUpload} />
-                        <ImagePlus size={15} />
-                        <span className="mt-0.5 text-[9px] font-bold">{'蒙版'}</span>
+                        <ImagePlus size={18} />
+                        <span className="mt-1 text-[10px] font-bold">{'蒙版'}</span>
                       </label>
                       {maskImage ? (
-                        <div className="group relative h-[48px] w-[48px] overflow-hidden rounded-xl border border-white/10 bg-[#101010]">
+                        <div className="group relative h-[64px] w-[64px] overflow-hidden rounded-xl border border-white/10 bg-[#101010]">
                           <img alt={maskImage.name} className="h-full w-full object-cover" src={maskImage.previewUrl} />
                           <button
                             className="absolute right-0.5 top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_2px_8px_rgba(244,63,94,0.45)] transition hover:bg-rose-400"
@@ -9054,7 +9066,7 @@ export default function App() {
               <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(180px,0.82fr)]">
                 <section className="space-y-1.5">
                   <div className="text-[10px] font-bold text-zinc-400">{'\u6e05\u6670\u5ea6'}</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={`grid gap-2 ${visibleResolutionOptions.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
                     {visibleResolutionOptions.map((item) => {
                       const active = imageSize === item.value;
                       const enabled = isImageResolutionEnabled(providerRouting, selectedModel, item.value);

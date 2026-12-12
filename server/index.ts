@@ -67,6 +67,7 @@ import { createImageChannelFailover } from './image-channel-failover.js';
 import { normalizePublicApiProviderRouting } from './public-api-routing.js';
 import {
   DEFAULT_MODEL_CREDIT_PRICING,
+  banana3LayerCount,
   getConfiguredImageCredits,
   getDeaiSurcharge,
   supportsDeai,
@@ -2373,8 +2374,13 @@ function toPublicUser(user: AuthUser): PublicUser {
   };
 }
 
-function getModelCredits(modelId: string, imageSize = '', quality = '') {
-  return getConfiguredImageCredits(activeModelCreditPricing, modelId, imageSize, quality);
+function getModelCredits(modelId: string, imageSize = '', quality = '', prompt = '', background = '') {
+  const base = getConfiguredImageCredits(activeModelCreditPricing, modelId, imageSize, quality);
+  // Banana 3「拆图层」（background=AUTO）按张计费：单张价 × 拆分层数。
+  if (modelId === 'Nano_Banana_3' && background === 'AUTO') {
+    return base * banana3LayerCount(prompt);
+  }
+  return base;
 }
 
 /** 视频总积分 = 底价（按模型/清晰度）+ 超出 10 秒每秒加价 + 参考图阶梯加价（第 6 张起每张 +30，优化版不加价）。 */
@@ -5803,6 +5809,8 @@ async function callConfiguredImageChannel(
             timeoutMs: BANANA_3_TIMEOUT_MS,
           },
         );
+        // 回传上游实际返回张数，供拆图层（background=AUTO）按张计费结算。
+        if (input.requestContext) input.requestContext.generatedImageCount = generated.imageCount;
         return generated.source;
       },
     );
@@ -9126,7 +9134,7 @@ async function start() {
       const effectiveOptimizeChineseText = shouldEnhanceNanoBanana(modelId, imageSize, optimizeChineseText);
       creditsUsed = dedicatedPolicy
         ? dedicatedPolicy.credits
-        : getModelCredits(modelId, imageSize, quality)
+        : getModelCredits(modelId, imageSize, quality, prompt, background)
           + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveOptimizeChineseText)
           + (deai && supportsDeai(modelId) ? getDeaiSurcharge(imageSize) : 0);
       reservedKey = await reservePublicApiKeyCredits(apiKey, creditsUsed, creditBucketForModel(modelId));
@@ -9748,7 +9756,13 @@ async function start() {
       const quality = isGptImage2Family(modelId)
         ? normalizeGptQuality(normalizeString(req.body?.quality).toLowerCase(), imageSize)
         : '';
-      const creditsUsed = getModelCredits(modelId, imageSize, quality)
+      const creditsUsed = getModelCredits(
+        modelId,
+        imageSize,
+        quality,
+        normalizeString(req.body?.prompt),
+        normalizeString(req.body?.background),
+      )
         + getNanoBananaEnhancementCredits(
           modelId,
           imageSize,
@@ -9887,7 +9901,7 @@ async function start() {
     let chargedCreditsRemaining: number | undefined;
     // 提升到外层 try 之外：上游一旦出图成功就会立刻写入 success 诊断记录（见 onAttempt），
     // 后续任何环节（转存/扣款/写历史）失败时，catch 里需要访问 successfulRequestId 同步修正该记录。
-    let requestContext: { userId: string; username: string; creditsUsed: number; successfulRequestId?: string; indeterminateRequestId?: string; referenceImageTypes?: string[]; diagnosticWrite?: Promise<void> } | null = null;
+    let requestContext: { userId: string; username: string; creditsUsed: number; successfulRequestId?: string; indeterminateRequestId?: string; referenceImageTypes?: string[]; diagnosticWrite?: Promise<void>; generatedImageCount?: number } | null = null;
     // 「不确定」任务进入后台对账时，catch 里需要这些「请求已完成解析」的快照（图/钱/历史都要）。
     let reconciliationSnapshot: {
       input: { prompt: string; modelId: string; ratio: string; imageSize: string; quality: string; images: string[] };
@@ -9917,7 +9931,7 @@ async function start() {
       const quality = isGptImage2Family(modelId) ? normalizeGptQuality(requestedQuality, imageSize) : '';
       const effectiveOptimizeChineseText = shouldEnhanceNanoBanana(modelId, imageSize, optimizeChineseText);
       const effectiveBillAiEnhancement = shouldEnhanceNanoBanana(modelId, imageSize, billAiEnhancement);
-      let creditsUsed = getModelCredits(modelId, imageSize, quality)
+      let creditsUsed = getModelCredits(modelId, imageSize, quality, prompt, background)
         + getNanoBananaEnhancementCredits(modelId, imageSize, effectiveBillAiEnhancement)
         + (deai && supportsDeai(modelId) ? getDeaiSurcharge(imageSize) : 0);
       const creditBucket = creditBucketForModel(modelId);
@@ -10022,10 +10036,27 @@ async function start() {
         // Only settle the reservation after the image is durably stored in R2.
         // If storage fails, the reservation is released and the user is not charged.
         if (reservedGenerationCredit) {
+          // 拆图层（background=AUTO）按上游实际返回张数结算；其余保持预扣金额。
+          let settleAmount = reservedGenerationCredit.amount;
+          if (background === 'AUTO') {
+            const base = getModelCredits(modelId, imageSize, quality);
+            const actualLayers = Math.max(1, requestContext?.generatedImageCount || banana3LayerCount(prompt));
+            settleAmount = base * Math.min(actualLayers, 10);
+          }
+          // 实际张数超过预扣估计时，结算前重新校验余额，避免扣成负数。
+          if (settleAmount > reservedGenerationCredit.amount) {
+            const current = await getUserCreditDetails(req.authUser!.userId);
+            const available = availableCreditsForBucket(current.creditBalances, reservedGenerationCredit.bucket);
+            if (available < settleAmount) {
+              releaseCreditReservation(req.authUser!.userId, reservedGenerationCredit.bucket, reservedGenerationCredit.amount);
+              reservedGenerationCredit = null;
+              throw new Error(`积分不足：拆图层实际生成 ${Math.round(settleAmount / getModelCredits(modelId, imageSize, quality))} 张，需要 ${settleAmount} 积分，可用 ${available} 积分`);
+            }
+          }
           const charged = await debitUserCredits(
             req.authUser!.userId,
             reservedGenerationCredit.bucket,
-            reservedGenerationCredit.amount,
+            settleAmount,
           );
           generationCreditsCharged = true;
           chargedCreditsRemaining = charged.remainingCredits;

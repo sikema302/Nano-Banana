@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   DEFAULT_MODEL_CREDIT_PRICING,
+  banana3LayerCount,
   getConfiguredImageCredits,
   getConfiguredVideoCredits,
   getVideoReferenceImageSurcharge,
@@ -50,20 +51,34 @@ test('Nano Banana 2.1 is tiered: 1K 26, 2K and 4K 28', () => {
   assert.deepEqual(legacy.nanoBanana21, { oneK: 26, twoK: 28, fourK: 28 });
 });
 
-test('Nano Banana 3 is tiered: 1K 30, 2K and 4K 34', () => {
-  assert.deepEqual(DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3, { oneK: 30, twoK: 34, fourK: 34 });
+test('Nano Banana 3 is tiered: 1K 30, 2K/4K 34, 8K 42', () => {
+  assert.deepEqual(DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3, { oneK: 30, twoK: 34, fourK: 34, eightK: 42 });
   assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '1K'), 30);
   assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '2K'), 34);
   assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K'), 34);
+  assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '8K'), 42);
   // 未指定/未知尺寸按 1K 计价
   assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', ''), 30);
   // quality 参数不影响 3 定价
   assert.equal(getConfiguredImageCredits(DEFAULT_MODEL_CREDIT_PRICING, 'Nano_Banana_3', '4K', 'high'), 34);
 
-  const pricing = normalizeModelCreditPricing({ nanoBanana3: { oneK: 40, twoK: 41, fourK: 42 } });
+  const pricing = normalizeModelCreditPricing({ nanoBanana3: { oneK: 40, twoK: 41, fourK: 42, eightK: 45 } });
   assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '1K'), 40);
   assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '2K'), 41);
   assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '4K'), 42);
+  assert.equal(getConfiguredImageCredits(pricing, 'Nano_Banana_3', '8K'), 45);
+});
+
+test('banana3 拆图层按张计费解析 prompt 中的层数', () => {
+  assert.equal(banana3LayerCount('拆成3张独立图层：背景、物体、文字'), 3);
+  assert.equal(banana3LayerCount('把这张图拆成5个图层'), 5);
+  assert.equal(banana3LayerCount('生成3层'), 3);
+  assert.equal(banana3LayerCount('拆成 2 张'), 2);
+  // 未写明层数按 1 张计，避免误扣
+  assert.equal(banana3LayerCount('把这张图拆成图层'), 1);
+  assert.equal(banana3LayerCount('一张红色陶瓷杯产品图'), 1);
+  // 越界层数夹到安全范围
+  assert.equal(banana3LayerCount('拆成99张'), 1);
 });
 
 test('Grok Image is tiered 1K 20 / 2K 22', () => {

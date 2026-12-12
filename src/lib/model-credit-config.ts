@@ -22,11 +22,12 @@ export type NanoBanana21CreditPricing = {
   fourK: number;
 };
 
-/** Banana 3：与 2.1 同结构，按尺寸分档计价，不支持 AI 增强加价。 */
+/** Banana 3：与 2.1 同结构，按尺寸分档计价（1K/2K/4K/8K），不支持 AI 增强加价。 */
 export type NanoBanana3CreditPricing = {
   oneK: number;
   twoK: number;
   fourK: number;
+  eightK: number;
 };
 
 /** Grok Image：只有 1K / 2K 两档。 */
@@ -297,6 +298,7 @@ export const DEFAULT_MODEL_CREDIT_PRICING: ModelCreditPricing = {
     oneK: 30,
     twoK: 34,
     fourK: 34,
+    eightK: 42,
   },
   grokImage: {
     oneK: 20,
@@ -382,6 +384,7 @@ export function normalizeModelCreditPricing(value: unknown): ModelCreditPricing 
       oneK: positiveCredit(nanoBanana3.oneK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.oneK),
       twoK: positiveCredit(nanoBanana3.twoK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.twoK),
       fourK: positiveCredit(nanoBanana3.fourK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.fourK),
+      eightK: positiveCredit(nanoBanana3.eightK, DEFAULT_MODEL_CREDIT_PRICING.nanoBanana3.eightK),
     },
     grokImage: {
       oneK: positiveCredit(grokImage.oneK, DEFAULT_MODEL_CREDIT_PRICING.grokImage.oneK),
@@ -447,11 +450,11 @@ export function getConfiguredImageCredits(
     if (imageSize === '4K') return pricing.nanoBanana21.fourK;
     return pricing.nanoBanana21.oneK;
   }
-  // Banana 3 与 2.1 同结构，按尺寸分档计价，不支持 AI 增强加价。
-  // 8K 尚无独立档位，按 4K 档计价（8K 分辨率更高，不低于 4K 价）。
+  // Banana 3 与 2.1 同结构，按尺寸分档计价（1K/2K/4K/8K），不支持 AI 增强加价。
   if (modelId === 'Nano_Banana_3') {
     if (imageSize === '2K') return pricing.nanoBanana3.twoK;
-    if (imageSize === '4K' || imageSize === '8K') return pricing.nanoBanana3.fourK;
+    if (imageSize === '4K') return pricing.nanoBanana3.fourK;
+    if (imageSize === '8K') return pricing.nanoBanana3.eightK;
     return pricing.nanoBanana3.oneK;
   }
   // Grok Image 只有 1K / 2K 两档，其余尺寸按 2K 计价。
@@ -459,6 +462,18 @@ export function getConfiguredImageCredits(
     return imageSize === '1K' ? pricing.grokImage.oneK : pricing.grokImage.twoK;
   }
   return 1;
+}
+
+/**
+ * Banana 3「拆图层」（background=AUTO）按张计费：从 prompt 中解析拆分层数。
+ * 支持「拆成3张」「拆成5个图层」「3层」「5张」等写法；解析不到时按 1 张计（避免误扣）。
+ * 结果夹在 1~10 之间，防止 prompt 中无关数字导致异常扣费。
+ */
+export function banana3LayerCount(prompt: string): number {
+  const match = String(prompt || '').match(/拆成\s*(\d+)|(\d+)\s*(?:张|层|个图层)/);
+  const raw = match ? (match[1] || match[2]) : '';
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10 ? parsed : 1;
 }
 
 /**

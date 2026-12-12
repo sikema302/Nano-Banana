@@ -32,6 +32,8 @@ export type ImageGenerationInput = {
     referenceImageTypes?: string[];
     /** Deferred provider diagnostics; awaited after upstream timing is captured. */
     diagnosticWrite?: Promise<void>;
+    /** 上游实际返回的图片张数（banana-3 拆图层按张计费用）。 */
+    generatedImageCount?: number;
   };
 };
 

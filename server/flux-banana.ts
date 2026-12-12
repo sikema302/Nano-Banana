@@ -41,6 +41,9 @@ type GeminiPart = {
   text?: string;
   inlineData?: { mimeType?: string; data?: string };
   inline_data?: { mime_type?: string; data?: string };
+  // 部分网关把生成结果放在 fileData.fileUri（下载 URL）而非 inlineData base64。
+  fileData?: { fileUri?: string; mimeType?: string; mime_type?: string };
+  file_data?: { file_uri?: string; mimeType?: string; mime_type?: string };
   imageMetadata?: { referenceType?: string };
 };
 
@@ -160,27 +163,34 @@ async function referencePart(source: string, signal: AbortSignal, referenceType?
   };
 }
 
-function generatedImage(payload: GeminiPayload) {
+/** 从网关响应中提取全部图片源（candidates.parts / assets / OpenAI 兼容 data 数组）。 */
+function generatedImageSources(payload: GeminiPayload): string[] {
+  const sources: string[] = [];
+  const push = (value: string) => {
+    if (value) sources.push(value);
+  };
   for (const candidate of payload.candidates || []) {
     for (const part of candidate.content?.parts || []) {
       const inlineData = part.inlineData;
       if (inlineData?.data) {
-        return `data:${inlineData.mimeType || 'image/png'};base64,${inlineData.data.replace(/\s+/g, '')}`;
+        push(`data:${inlineData.mimeType || 'image/png'};base64,${inlineData.data.replace(/\s+/g, '')}`);
       }
       const snakeCase = part.inline_data;
       if (snakeCase?.data) {
-        return `data:${snakeCase.mime_type || 'image/png'};base64,${snakeCase.data.replace(/\s+/g, '')}`;
+        push(`data:${snakeCase.mime_type || 'image/png'};base64,${snakeCase.data.replace(/\s+/g, '')}`);
       }
+      const fileUri = part.fileData?.fileUri || part.file_data?.file_uri;
+      if (fileUri) push(fileUri);
     }
   }
   for (const asset of payload.assets || []) {
     const base64 = asset.b64_json || asset.data;
     if (base64) {
-      return `data:${asset.mime_type || asset.mimeType || 'image/png'};base64,${base64.replace(/\s+/g, '')}`;
+      push(`data:${asset.mime_type || asset.mimeType || 'image/png'};base64,${base64.replace(/\s+/g, '')}`);
     }
     // 网关文档要求优先使用 signed_url（6 小时有效、无需 Authorization）。
-    if (asset.signed_url) return asset.signed_url;
-    if (asset.download_url || asset.url) return asset.download_url || asset.url || '';
+    if (asset.signed_url) push(asset.signed_url);
+    if (asset.download_url || asset.url) push(asset.download_url || asset.url || '');
   }
   // OpenAI 兼容同步响应：data: [{ b64_json | url }]
   if (Array.isArray(payload.data)) {
@@ -188,12 +198,16 @@ function generatedImage(payload: GeminiPayload) {
       if (!item || typeof item !== 'object') continue;
       const record = item as { b64_json?: string; url?: string };
       if (typeof record.b64_json === 'string' && record.b64_json) {
-        return `data:image/png;base64,${record.b64_json.replace(/\s+/g, '')}`;
+        push(`data:image/png;base64,${record.b64_json.replace(/\s+/g, '')}`);
       }
-      if (typeof record.url === 'string' && record.url) return record.url;
+      if (typeof record.url === 'string' && record.url) push(record.url);
     }
   }
-  return '';
+  return sources;
+}
+
+function generatedImage(payload: GeminiPayload) {
+  return generatedImageSources(payload)[0] || '';
 }
 
 function resolveProviderUrl(baseUrl: string, value: string) {
@@ -406,9 +420,14 @@ export async function generateFluxBanana(input: FluxBananaInput, options: FluxBa
       const { payload: initialPayload, raw } = await parsePayload(response);
       payload = initialPayload;
       taskId = String(payload.task_id || payload.id || payload.request_id || '').trim();
-      source = generatedImage(payload);
+      const initialSources = generatedImageSources(payload);
+      source = initialSources[0] || '';
       if (source) {
-        return { source: await materializeImage(source, options, controller.signal), model };
+        return {
+          source: await materializeImage(source, options, controller.signal),
+          imageCount: initialSources.length,
+          model,
+        };
       }
 
       // 网关返回 202 异步任务：保存 task_id / status_url 后按地址轮询，不重复提交。
@@ -473,9 +492,14 @@ export async function generateFluxBanana(input: FluxBananaInput, options: FluxBa
         continue;
       }
       payload = fetchedPayload;
-      source = generatedImage(payload);
+      const pollSources = generatedImageSources(payload);
+      source = pollSources[0] || '';
       if (source) {
-        return { source: await materializeImage(source, options, controller.signal), model };
+        return {
+          source: await materializeImage(source, options, controller.signal),
+          imageCount: pollSources.length,
+          model,
+        };
       }
       const nextUrl = taskUrl(payload);
       if (nextUrl) pollUrl = resolveProviderUrl(baseUrl, nextUrl);
@@ -487,9 +511,14 @@ export async function generateFluxBanana(input: FluxBananaInput, options: FluxBa
       const resultUrl = payload.result_url;
       if (resultUrl) {
         const resultPayload = await fetchTaskPayload(resolveProviderUrl(baseUrl, resultUrl), options, controller.signal);
-        source = generatedImage(resultPayload);
+        const resultSources = generatedImageSources(resultPayload);
+        source = resultSources[0] || '';
         if (source) {
-          return { source: await materializeImage(source, options, controller.signal), model };
+          return {
+            source: await materializeImage(source, options, controller.signal),
+            imageCount: resultSources.length,
+            model,
+          };
         }
       }
       throw providerError('Flux image task completed without a downloadable image', false);

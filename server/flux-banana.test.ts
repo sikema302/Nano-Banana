@@ -52,6 +52,7 @@ test('submits banana through the Gemini native generateContent endpoint (non-str
   });
   assert.deepEqual(result, {
     source: 'data:image/png;base64,cmVzdWx0',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
 });
@@ -95,6 +96,7 @@ test('sends reference images as inlineData parts in the native request body', as
   });
   assert.deepEqual(result, {
     source: 'data:image/webp;base64,cmVzdWx0',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
 });
@@ -115,6 +117,7 @@ test('reads the image from the snake_case inline_data field', async () => {
 
   assert.deepEqual(result, {
     source: 'data:image/png;base64,cmVzdWx0',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
 });
@@ -201,6 +204,7 @@ test('polls an accepted async task and downloads the completed image', async () 
 
   assert.deepEqual(result, {
     source: 'data:image/png;base64,iVBORw==',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
   assert.deepEqual(requests, [
@@ -245,6 +249,7 @@ test('constructs the poll URL from task_id when status_url is absent', async () 
   assert.equal(requests[1], 'https://api.ai-media.vip/v1/images/tasks/imgtask_nourl');
   assert.deepEqual(result, {
     source: 'data:image/webp;base64,cmVzdWx0',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
 });
@@ -337,6 +342,7 @@ test('keeps polling through an uncertain status until the task completes', async
 
   assert.deepEqual(result, {
     source: 'data:image/png;base64,iVBORw==',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
   assert.deepEqual(requests.slice(1), [
@@ -387,6 +393,7 @@ test('recovers when a task reports a transient failed status then succeeds', asy
 
   assert.deepEqual(result, {
     source: 'data:image/png;base64,iVBORw==',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
 });
@@ -427,6 +434,48 @@ test('keeps polling through transient HTTP poll errors until the task completes'
 
   assert.deepEqual(result, {
     source: 'data:image/png;base64,iVBORw==',
+    imageCount: 1,
     model: FLUX_BANANA_FLASH_MODEL,
   });
+});
+
+test('reports the actual image count for 拆图层 (multiple assets)', async () => {
+  const responses = [
+    new Response(JSON.stringify({
+      status: 'queued',
+      task_id: 'imgtask_layers',
+      status_url: '/v1/images/tasks/imgtask_layers',
+      poll_after_ms: 1,
+      assets: [],
+    }), { status: 202 }),
+    new Response(JSON.stringify({
+      status: 'success',
+      task_id: 'imgtask_layers',
+      assets: [
+        { url: 'https://media.ai-media.vip/layer1.png' },
+        { url: 'https://media.ai-media.vip/layer2.png' },
+        { url: 'https://media.ai-media.vip/layer3.png' },
+      ],
+    })),
+    new Response(Uint8Array.from([137, 80, 78, 71]), {
+      headers: { 'content-type': 'image/png' },
+    }),
+  ];
+
+  const result = await generateFluxBanana(
+    { prompt: '拆成3张', ratio: '1:1', imageSize: '2K', images: [], background: 'AUTO' },
+    {
+      baseUrl: 'https://api.ai-media.vip',
+      apiKey: 'secret',
+      sleepImpl: async () => undefined,
+      fetchImpl: async () => {
+        const response = responses.shift();
+        if (!response) throw new Error('Unexpected request');
+        return response;
+      },
+    },
+  );
+
+  assert.equal(result.imageCount, 3);
+  assert.equal(result.source, 'data:image/png;base64,iVBORw==');
 });
