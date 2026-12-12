@@ -448,9 +448,10 @@ export function getConfiguredImageCredits(
     return pricing.nanoBanana21.oneK;
   }
   // Banana 3 与 2.1 同结构，按尺寸分档计价，不支持 AI 增强加价。
+  // 8K 尚无独立档位，按 4K 档计价（8K 分辨率更高，不低于 4K 价）。
   if (modelId === 'Nano_Banana_3') {
     if (imageSize === '2K') return pricing.nanoBanana3.twoK;
-    if (imageSize === '4K') return pricing.nanoBanana3.fourK;
+    if (imageSize === '4K' || imageSize === '8K') return pricing.nanoBanana3.fourK;
     return pricing.nanoBanana3.oneK;
   }
   // Grok Image 只有 1K / 2K 两档，其余尺寸按 2K 计价。

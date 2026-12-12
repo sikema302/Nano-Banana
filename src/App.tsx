@@ -223,7 +223,7 @@ const defaultModels: ModelInfo[] = [
 ];
 
 type DimensionOption = '1:1' | '3:2' | '16:9' | '4:3' | '9:16' | '3:4' | '2:3' | '21:9' | '5:4' | '4:5' | '3:1' | '1:4' | '4:1';
-type ImageSizeOption = 'STANDARD' | '1K' | '2K' | '4K';
+type ImageSizeOption = 'STANDARD' | '1K' | '2K' | '4K' | '8K';
 type GptQualityOption = 'auto' | 'low' | 'medium' | 'high';
 type AppTab = 'home' | 'create' | 'batchCreate' | 'canvas' | 'chat' | 'history' | 'apiDocs' | 'admin';
 type AdminSection = 'dashboard' | 'modelCredits' | 'notifications' | 'invites' | 'users' | 'records' | 'apiKeys';
@@ -666,6 +666,7 @@ const imageSizeOptions: Array<{ value: ImageSizeOption; label: string; hint: str
   { value: '1K', label: '1K', hint: '\u5feb\u901f\u8f93\u51fa' },
   { value: '2K', label: '2K', hint: '\u7a33\u5b9a\u9ad8\u6e05\u8f93\u51fa' },
   { value: '4K', label: '4K', hint: '\u8d85\u6e05\u8f93\u51fa\uff0c\u7ec6\u8282\u66f4\u5f3a' },
+  { value: '8K', label: '8K', hint: '\u8d85\u9ad8\u6e05\u8f93\u51fa\uff0c\u4ec5 Nano Banana 3' },
 ];
 
 function fileToBase64(file: File, maxBytes = 25 * 1024 * 1024, maxMB = 25, fallbackMimeType = 'image/png') {
@@ -2231,6 +2232,7 @@ function ApiDocsView({
         ['1K 基础生成', `${nano3Pricing.oneK} 点 / 张`, 'imageSize=1K，或不传（默认按 1K 处理）'],
         ['2K 基础生成', `${nano3Pricing.twoK} 点 / 张`, 'imageSize=2K'],
         ['4K 基础生成', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=4K'],
+        ['8K 超高清', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=8K（与 4K 同档）'],
       ],
       note: '谷歌新一代香蕉模型 · 细节与中文文字更准。任务失败会直接返回错误并自动退回积分。',
     },
@@ -2283,22 +2285,26 @@ function ApiDocsView({
       id: 'nano-banana-3',
       label: 'Nano Banana 3 接口',
       title: 'Nano Banana 3 图像生成',
-      subtitle: '谷歌新一代香蕉模型，细节与中文文字更准。请求结构与 Nano Banana Pro 完全一致，model 传 nano-banana-3 即可（也接受 gemini-nano-banana-3）。',
+      subtitle: '谷歌新一代香蕉模型，细节与中文文字更准。支持透明背景 / 抠图、拆图层、蒙版编辑与 8K 生成，model 传 nano-banana-3 即可（也接受 gemini-nano-banana-3）。',
       model: 'nano-banana-3',
       endpointPath: '/v1/async/images/generations',
       request: JSON.stringify(
         {
           model: 'nano-banana-3',
-          prompt: '将两张参考图融合成一张高级感产品海报，保留主体轮廓和品牌色',
-          images: ['https://example.com/reference-1.png', 'https://example.com/reference-2.png'],
+          prompt: '生成一个红色陶瓷杯，透明背景，保留杯把孔，不要底色、阴影和文字',
+          images: ['https://example.com/reference.png'],
           aspectRatio: '1:1',
           imageSize: '2K',
+          background: 'TRANSPARENT',
         },
         null,
         2,
       ),
       bullets: [
-        `imageSize 仅支持 1K / 2K / 4K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K 扣 ${nano3Pricing.fourK} 积分。`,
+        `imageSize 支持 1K / 2K / 4K / 8K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K / 8K 扣 ${nano3Pricing.fourK} 积分（8K 与 4K 同档）。`,
+        'background 传 TRANSPARENT 生成透明背景或抠出物体；传 AUTO 拆成独立图层（拆层数在 prompt 中说明，如「拆成3张独立图层」）。',
+        '蒙版编辑：images 传原图，mask 传黑白 PNG 蒙版（与原图尺寸一致），只修改蒙版白色区域；mask 支持 HTTPS URL 或 Base64。',
+        '4K→8K 放大：task 传 UPSCALE、imageSize 传 8K，只传原图（images）不写 prompt，无需 aspectRatio。',
         '不支持 AI 增强：传 optimizeChineseText 不会额外加价。',
         `参考图最多 ${MAX_REFERENCE_IMAGES} 张，HTTPS 图片 URL 或 Base64（单张不超过 ${MAX_REFERENCE_IMAGE_MB}MB）。`,
         '任务失败会直接返回错误，并自动退回全部预扣积分。',
@@ -5869,6 +5875,9 @@ export default function App() {
   const [customHeight, setCustomHeight] = useState('1024');
   const [customSizeHint, setCustomSizeHint] = useState('');
   const [deai, setDeai] = useState(false);
+  // Nano Banana 3 功能模式：默认生图 / 透明抠图 / 拆图层 / 蒙版编辑 / 4K→8K 放大。
+  const [banana3Mode, setBanana3Mode] = useState<'default' | 'transparent' | 'layers' | 'mask' | 'upscale'>('default');
+  const [maskImage, setMaskImage] = useState<UploadPreview | null>(null);
   const [imageSize, setImageSize] = useState<ImageSizeOption>('STANDARD');
   const [gptQuality, setGptQuality] = useState<GptQualityOption>('auto');
   const [optimizeChineseText, setOptimizeChineseText] = useState(false);
@@ -6007,13 +6016,15 @@ export default function App() {
     modelCreditPricing,
   });
   const selectedResolutionOptions = isNanoBanana || isGptImage25Family ? imageSizeOptions : gptImageSizeOptions;
-  const visibleResolutionOptions = selectedModel === 'Grok_Image'
-    ? imageSizeOptions.filter((item) => item.value === '1K' || item.value === '2K')
-    : selectedModel === 'gpt-image-2-adobe'
-      ? imageSizeOptions.filter((item) => item.value === '1K')
-      : isGptImage2_6
-        ? imageSizeOptions.filter((item) => GPT_IMAGE_2_6_ENABLED_SIZES.includes(item.value))
-        : selectedResolutionOptions;
+  const visibleResolutionOptions = selectedModel === 'Nano_Banana_3'
+    ? imageSizeOptions
+    : selectedModel === 'Grok_Image'
+      ? imageSizeOptions.filter((item) => item.value === '1K' || item.value === '2K')
+      : selectedModel === 'gpt-image-2-adobe'
+        ? imageSizeOptions.filter((item) => item.value === '1K')
+        : isGptImage2_6
+          ? imageSizeOptions.filter((item) => GPT_IMAGE_2_6_ENABLED_SIZES.includes(item.value))
+          : selectedResolutionOptions.filter((item) => item.value !== '8K');
   const visibleDimensionOptions = isGptImage2_5
     ? (GPT_IMAGE_2_5_RATIO_OPTIONS[selectedModel]?.[imageSize] || []).map((value) => ({ value, label: value }))
     : isGptImage2_6
@@ -6311,6 +6322,8 @@ export default function App() {
     setCustomSizeActive(false);
     setCustomSizeHint('');
     setDeai(false);
+    setBanana3Mode('default');
+    setMaskImage(null);
     if (modelId === 'gpt-image-2') {
       setImageSize('STANDARD');
       setGptQuality('auto');
@@ -7083,6 +7096,27 @@ export default function App() {
     setReferences((current) => current.filter((item) => item.id !== id));
   }
 
+  async function handleMaskUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = Array.from(event.target.files ?? [])[0] as File | undefined;
+    if (!file) return;
+    try {
+      const preview = await fileToBase64(file);
+      setMaskImage(preview);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '蒙版图片读取失败');
+    } finally {
+      event.target.value = '';
+    }
+  }
+
+  function handleBanana3ModeSelect(mode: 'default' | 'transparent' | 'layers' | 'mask' | 'upscale') {
+    setBanana3Mode(mode);
+    if (mode !== 'mask') setMaskImage(null);
+    if (mode === 'transparent' || mode === 'layers') setImageSize('2K');
+    else if (mode === 'mask') setImageSize('1K');
+    else if (mode === 'upscale') setImageSize('8K');
+  }
+
   function openPurchaseDestination() {
     window.open(activePromoCoupon?.purchaseUrl || 'https://pay.ldxp.cn/shop/RHPYAKWG', '_blank', 'noopener,noreferrer');
   }
@@ -7312,8 +7346,19 @@ export default function App() {
       return;
     }
 
-    if (!prompt.trim()) {
+    const isBanana3Upscale = selectedModel === 'Nano_Banana_3' && banana3Mode === 'upscale';
+    const isBanana3Mask = selectedModel === 'Nano_Banana_3' && banana3Mode === 'mask';
+    if (!isBanana3Upscale && !prompt.trim()) {
       setNotice('\u8bf7\u8f93\u5165\u63d0\u793a\u8bcd');
+      return;
+    }
+
+    if (isBanana3Mask && !maskImage) {
+      setNotice('\u8bf7\u4e0a\u4f20\u9ed1\u767d\u8499\u7248\u56fe\u7247');
+      return;
+    }
+    if ((isBanana3Mask || isBanana3Upscale) && references.length === 0) {
+      setNotice(isBanana3Upscale ? '\u8bf7\u5148\u4e0a\u4f20\u539f\u56fe' : '\u8bf7\u5148\u4e0a\u4f20\u539f\u56fe');
       return;
     }
 
@@ -7332,7 +7377,9 @@ export default function App() {
     }
 
     const generationId = globalThis.crypto?.randomUUID?.() || `generation-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const generationPrompt = prompt;
+    // 4K→8K 放大：官方要求只传原图不写文字，这里用一个占位提示词通过服务端非空校验，
+    // 真正提交给上游时会被 flux-banana 按 UPSCALE 任务省略文字 part。
+    const generationPrompt = isBanana3Upscale ? '\u653e\u5927\u56fe\u7247\u5230 8K' : prompt;
     const generationModel = selectedModel;
     const generationDimensions = supportsCustomSize && customSizeActive
       ? `${customWidth}x${customHeight}`
@@ -7345,6 +7392,13 @@ export default function App() {
     const generationShowGptQuality = showGptQuality;
     const generationSupportsDeai = supportsDeai(selectedModel);
     const generationDeai = deai;
+    const generationBanana3Background = banana3Mode === 'transparent'
+      ? 'TRANSPARENT'
+      : banana3Mode === 'layers'
+        ? 'AUTO'
+        : undefined;
+    const generationBanana3Task = isBanana3Upscale ? 'UPSCALE' : undefined;
+    const generationBanana3Mask = isBanana3Mask ? maskImage?.data : undefined;
     const generationReferences: ReferenceUploadInput[] = references.map((item) => ({
       name: item.name,
       mimeType: item.mimeType,
@@ -7406,6 +7460,9 @@ export default function App() {
             quality: generationShowGptQuality ? generationQuality : undefined,
             ...getAiEnhancementRequestFlags(generationIsNanoBananaPro ? generationOptimizeChineseText : false),
             deai: generationSupportsDeai ? generationDeai : undefined,
+            background: generationBanana3Background,
+            task: generationBanana3Task,
+            mask: generationBanana3Mask,
             reference_images: generationReferences,
           });
           return { index, job };
@@ -8865,6 +8922,73 @@ export default function App() {
                   </div>
                 </div>
               </section>
+
+              {selectedModel === 'Nano_Banana_3' ? (
+                <section className="space-y-1.5">
+                  <div className="text-[10px] font-bold text-zinc-400">{'功能模式'}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      { value: 'default' as const, label: '\u9ed8\u8ba4\u751f\u56fe' },
+                      { value: 'transparent' as const, label: '\u900f\u660e / \u62a0\u56fe' },
+                      { value: 'layers' as const, label: '\u62c6\u56fe\u5c42' },
+                      { value: 'mask' as const, label: '\u8492\u7248\u7f16\u8f91' },
+                      { value: 'upscale' as const, label: '4K\u21928K \u653e\u5927' },
+                    ]).map((item) => {
+                      const active = banana3Mode === item.value;
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          onClick={() => handleBanana3ModeSelect(item.value)}
+                          className={
+                            active
+                              ? 'inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg border border-white bg-white px-2.5 text-[12px] font-black text-black transition'
+                              : 'btn-secondary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-[12px] font-black text-zinc-400'
+                          }
+                        >
+                          <span className="block whitespace-nowrap leading-none">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {banana3Mode === 'transparent' ? (
+                    <p className="text-[10px] leading-4 text-zinc-500">{'生成透明背景图或抠出图中物体：请在图示提示词中写明「透明背景 / 只保留图中物体」等要求。'}</p>
+                  ) : null}
+                  {banana3Mode === 'layers' ? (
+                    <p className="text-[10px] leading-4 text-zinc-500">{'拆成独立图层：请在提示词中写明拆分层数，如「拆成3张独立图层：背景、物体、文字」。'}</p>
+                  ) : null}
+                  {banana3Mode === 'upscale' ? (
+                    <p className="text-[10px] leading-4 text-zinc-500">{'4K 放大到 8K：只上传原图即可，无需填写提示词。'}</p>
+                  ) : null}
+
+                  {banana3Mode === 'mask' ? (
+                    <div className="flex items-center gap-2">
+                      <label className="btn-secondary flex h-[48px] w-[48px] cursor-pointer flex-col items-center justify-center rounded-xl border-dashed p-0 text-zinc-500 hover:text-white">
+                        <input className="hidden" type="file" accept="image/*" onChange={handleMaskUpload} />
+                        <ImagePlus size={15} />
+                        <span className="mt-0.5 text-[9px] font-bold">{'蒙版'}</span>
+                      </label>
+                      {maskImage ? (
+                        <div className="group relative h-[48px] w-[48px] overflow-hidden rounded-xl border border-white/10 bg-[#101010]">
+                          <img alt={maskImage.name} className="h-full w-full object-cover" src={maskImage.previewUrl} />
+                          <button
+                            className="absolute right-0.5 top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_2px_8px_rgba(244,63,94,0.45)] transition hover:bg-rose-400"
+                            type="button"
+                            title="删除蒙版"
+                            aria-label="删除蒙版"
+                            onClick={() => setMaskImage(null)}
+                          >
+                            <X size={10} strokeWidth={3.2} />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-zinc-500">{'上传黑白 PNG 蒙版，白色可编辑、黑色保留（与原图尺寸一致）'}</span>
+                      )}
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
 
               <section className="space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-bold text-zinc-400">

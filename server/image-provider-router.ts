@@ -11,6 +11,12 @@ export type ImageGenerationInput = {
   images: string[];
   /** 「去AI特征」：仅 GPT 系（image2 / image2.5 / image2.6）junliai 渠道透传 deai 参数。 */
   deai?: boolean;
+  /** banana-3 背景模式：TRANSPARENT=透明/抠图，AUTO=拆成图层。 */
+  background?: string;
+  /** banana-3 任务类型：UPSCALE=4K→8K 放大。 */
+  task?: string;
+  /** banana-3 蒙版图片（黑白 PNG，与原图尺寸一致）。 */
+  mask?: string;
   /** Original data URLs, when available, avoid a local-file HTTP round trip. */
   inlineImages?: string[];
   providerRouting?: 'junliai_only' | 'junliai_dedicated';

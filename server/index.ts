@@ -362,6 +362,10 @@ type PublicAsyncGenerationTask = {
   optimizeChineseText?: boolean;
   deai?: boolean;
   providerRouting?: 'junliai_only' | 'junliai_dedicated';
+  /** Banana 3 扩展参数（公开 API 透传）：background / task / mask。 */
+  background?: string;
+  task?: string;
+  mask?: string;
   referenceImages: string[];
   temporaryReferenceImages?: string[];
   createdAt: string;
@@ -2469,6 +2473,8 @@ function normalizeImageSize(value: string, modelId: string) {
   if (!isNanoBananaModel(modelId)) return VISIONARY_IMAGE_SIZE;
   if (value === '2K') return '2K';
   if (value === '4K') return '4K';
+  // Banana 3 支持 8K（直接生成或 4K→8K 放大）。
+  if (modelId === 'Nano_Banana_3' && value === '8K') return '8K';
   // Banana 2.1 / 3 未指定尺寸时默认 1K（与公开文档一致）；Banana Pro 保持历史默认 2K。
   return modelId === 'Nano_Banana_2_1' || modelId === 'Nano_Banana_3' ? '1K' : '2K';
 }
@@ -5782,6 +5788,13 @@ async function callConfiguredImageChannel(
             images: input.images,
             inlineImages: input.inlineImages,
             model: BANANA_3_MODEL,
+            // banana-3 官方要求 TEXT+IMAGE（而非仅 IMAGE），见「客户指令指南」。
+            responseModalities: ['TEXT', 'IMAGE'],
+            // 参考图标记为 BASE_IMAGE（原图）；蒙版场景由后续功能单独传 MASK。
+            referenceType: 'BASE_IMAGE',
+            background: input.background,
+            task: input.task,
+            mask: input.mask,
           },
           {
             baseUrl: BANANA_3_API_BASE_URL,
@@ -8409,7 +8422,7 @@ async function start() {
     if (!modelId) {
       res.status(400).json({
         error: `Unsupported model: ${model || '(empty)'}`,
-        supportedModels: ['gpt-image-2', 'nano-banana-pro', 'nano-banana-2.1', 'grok-image'],
+        supportedModels: ['gpt-image-2', 'nano-banana-pro', 'nano-banana-2.1', 'nano-banana-3', 'grok-image'],
       });
       return;
     }
@@ -8924,6 +8937,9 @@ async function start() {
           optimizeChineseText: Boolean(current.optimizeChineseText),
           deai: Boolean(current.deai),
           providerRouting: current.providerRouting,
+          background: current.background,
+          task: current.task,
+          mask: current.mask,
           images: current.referenceImages,
           requestContext,
         });
@@ -9026,6 +9042,9 @@ async function start() {
     const requestedQuality = normalizeString(req.body?.quality).toLowerCase();
     const optimizeChineseText = Boolean(req.body?.optimizeChineseText);
     const deai = Boolean(req.body?.deai);
+    const background = normalizeString(req.body?.background);
+    const task = normalizeString(req.body?.task);
+    const mask = normalizeString(req.body?.mask);
     const rawReferenceImages = Array.isArray(req.body?.reference_images)
       ? req.body.reference_images
       : Array.isArray(req.body?.images)
@@ -9056,7 +9075,7 @@ async function start() {
     if (!modelId) {
       res.status(400).json({
         error: `Unsupported model: ${model || '(empty)'}`,
-        supportedModels: ['gpt-image-2', 'nano-banana-pro', 'nano-banana-2.1', 'grok-image'],
+        supportedModels: ['gpt-image-2', 'nano-banana-pro', 'nano-banana-2.1', 'nano-banana-3', 'grok-image'],
       });
       return;
     }
@@ -9074,6 +9093,12 @@ async function start() {
       }
       validateReferenceImageSources(suppliedReferenceImages, modelId);
       await validateReferenceImageUrlSizes(suppliedReferenceImages, modelId);
+      if (mask && !/^https?:\/\//i.test(mask) && !/^data:image\//i.test(mask)) {
+        throw new Error('蒙版图片必须是 HTTPS 链接或 Base64 图片');
+      }
+      if ((background || task || mask) && modelId !== 'Nano_Banana_3') {
+        throw new Error('仅 Nano Banana 3 支持 background / task / mask 参数');
+      }
       const remoteReferenceImages = suppliedReferenceImages.filter((item: string) => /^https:\/\//i.test(item));
       const dataReferenceImages = suppliedReferenceImages.filter((item: string) => item.startsWith('data:image/'));
       const unsupportedReferenceImages = suppliedReferenceImages.filter(
@@ -9126,6 +9151,9 @@ async function start() {
         optimizeChineseText: effectiveOptimizeChineseText,
         deai: deai && supportsDeai(modelId),
         providerRouting: dedicatedPolicy?.providerRouting,
+        background,
+        task,
+        mask,
         referenceImages: Array.from(new Set(referenceImages)),
         temporaryReferenceImages,
         createdAt: nowIso(),
@@ -9838,6 +9866,10 @@ async function start() {
       : [];
     // 内部字段：/api/generate/jobs 透传过来的幂等键，用于写 generations.request_id 和 creditAudit 关联
     const requestId = normalizeString((req.body as Record<string, unknown>)?._requestId || '');
+    // Banana 3 扩展参数：background（TRANSPARENT/AUTO）、task（UPSCALE）、mask（蒙版图）。
+    const background = normalizeString((req.body as Record<string, unknown>)?.background);
+    const task = normalizeString((req.body as Record<string, unknown>)?.task);
+    const mask = normalizeString((req.body as Record<string, unknown>)?.mask);
 
     if (!prompt) {
       res.status(400).json({ error: 'Prompt is required' });
@@ -9872,6 +9904,13 @@ async function start() {
       let modelId = normalizeModelId(model);
       validateReferenceImageSources(referenceImagesInput.map((item) => normalizeString(item.data)), modelId);
       await validateReferenceImageUrlSizes(referenceImagesInput.map((item) => normalizeString(item.data)), modelId);
+      // 蒙版（mask）只支持 HTTPS 链接或 data:image Base64，且仅 Banana 3 使用。
+      if (mask && !/^https?:\/\//i.test(mask) && !/^data:image\//i.test(mask)) {
+        throw new Error('蒙版图片必须是 HTTPS 链接或 Base64 图片');
+      }
+      if ((background || task || mask) && modelId !== 'Nano_Banana_3') {
+        throw new Error('仅 Nano Banana 3 支持 background / task / mask 参数');
+      }
       let ratio = normalizeRatio(dimensions, modelId);
       let modelName = modelNameFromId(modelId);
       let imageSize = await normalizeRoutedImageSize(requestedImageSize, modelId);
@@ -9971,6 +10010,9 @@ async function start() {
           inlineImages: referenceImagesInput
             .map((item) => normalizeString(item.data))
             .filter((item) => item.startsWith('data:image/') || /^https?:\/\//i.test(item)),
+          background,
+          task,
+          mask,
           requestContext,
         });
         upstreamGenerationSucceeded = true;

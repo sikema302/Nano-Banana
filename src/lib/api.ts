@@ -1073,6 +1073,9 @@ export async function generateImage(payload: {
   quality?: string;
   optimizeChineseText?: boolean;
   billAiEnhancement?: boolean;
+  background?: string;
+  task?: string;
+  mask?: string;
   reference_images: ReferenceUploadInput[];
 }) {
   const result = await request<{ image: GeneratedImagePayload }>(
@@ -1096,6 +1099,9 @@ export async function startGenerateImageJob(payload: {
   optimizeChineseText?: boolean;
   billAiEnhancement?: boolean;
   deai?: boolean;
+  background?: string;
+  task?: string;
+  mask?: string;
   reference_images: ReferenceUploadInput[];
 }) {
   const result = await request<{ job: GenerationJobInfo }>(

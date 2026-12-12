@@ -11,6 +11,16 @@ export type FluxBananaInput = {
   inlineImages?: string[];
   /** 固定使用指定上游模型；缺省时按 imageSize 自动选择（4K=Pro，其余=Flash）。 */
   model?: string;
+  /** 覆盖默认的 responseModalities（默认 ['IMAGE']；banana-3 官方要求 ['TEXT','IMAGE']）。 */
+  responseModalities?: string[];
+  /** 参考图 part 的 imageMetadata.referenceType（banana-3 原图传 BASE_IMAGE，蒙版传 MASK）。 */
+  referenceType?: string;
+  /** banana-3 背景模式：TRANSPARENT=透明/抠图，AUTO=拆成图层。写入 imageConfig.background。 */
+  background?: string;
+  /** banana-3 任务类型：UPSCALE=4K→8K 放大（只传原图、不写文字、不设 aspectRatio）。 */
+  task?: string;
+  /** 蒙版图片（黑白 PNG，与原图尺寸一致）；作为独立 part，referenceType 固定 MASK。 */
+  mask?: string;
 };
 
 type FluxBananaOptions = {
@@ -31,6 +41,7 @@ type GeminiPart = {
   text?: string;
   inlineData?: { mimeType?: string; data?: string };
   inline_data?: { mime_type?: string; data?: string };
+  imageMetadata?: { referenceType?: string };
 };
 
 type GeminiPayload = {
@@ -107,7 +118,7 @@ function payloadError(payload: GeminiPayload) {
 }
 
 function normalizeImageSize(value: string) {
-  return ['1K', '2K', '4K'].includes(value) ? value : '1K';
+  return ['1K', '2K', '4K', '8K'].includes(value) ? value : '1K';
 }
 
 export function selectFluxBananaModel(imageSize: string) {
@@ -127,7 +138,8 @@ function authHeaders(apiKey: string): Record<string, string> {
   };
 }
 
-async function referencePart(source: string, signal: AbortSignal): Promise<GeminiPart> {
+async function referencePart(source: string, signal: AbortSignal, referenceType?: string): Promise<GeminiPart> {
+  const imageMetadata = referenceType ? { imageMetadata: { referenceType } } : {};
   if (source.startsWith('data:')) {
     const match = source.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
     if (!match) throw providerError('Invalid reference image data URL', true);
@@ -135,7 +147,7 @@ async function referencePart(source: string, signal: AbortSignal): Promise<Gemin
     const data = match[2]
       ? match[3].replace(/\s+/g, '')
       : Buffer.from(decodeURIComponent(match[3])).toString('base64');
-    return { inlineData: { mimeType, data } };
+    return { inlineData: { mimeType, data }, ...imageMetadata };
   }
 
   const { mimeType, bytes } = await downloadReferenceImage(source, { signal });
@@ -144,6 +156,7 @@ async function referencePart(source: string, signal: AbortSignal): Promise<Gemin
       mimeType,
       data: bytes.toString('base64'),
     },
+    ...imageMetadata,
   };
 }
 
@@ -300,12 +313,32 @@ async function submitViaGeminiNative(
   fetchImpl: typeof fetch,
   rootUrl: string,
 ) {
-  const parts: GeminiPart[] = [{ text: input.prompt }];
+  // 4K→8K 放大（task=UPSCALE）：官方要求只传原图、不写文字；普通生图/编辑才带文字 part。
+  const isUpscale = input.task === 'UPSCALE';
+  const parts: GeminiPart[] = [];
+  if (!isUpscale) parts.push({ text: input.prompt });
   const imageSources = (input.inlineImages?.length === input.images.length ? input.inlineImages : input.images)
     .slice(0, MAX_REFERENCE_IMAGES);
+  // 原图统一标记为 BASE_IMAGE（有蒙版时也保持原图是 BASE_IMAGE，蒙版单独 MASK）。
+  const baseReferenceType = input.referenceType || (input.mask ? 'BASE_IMAGE' : undefined);
   parts.push(...await Promise.all(
-    imageSources.map((source) => referencePart(source, signal)),
+    imageSources.map((source) => referencePart(source, signal, baseReferenceType)),
   ));
+  // 蒙版编辑：黑白 PNG 蒙版作为独立 part，referenceType 固定为 MASK。
+  if (input.mask) {
+    parts.push(await referencePart(input.mask, signal, 'MASK'));
+  }
+
+  const imageConfig: Record<string, unknown> = {
+    imageSize: normalizeImageSize(input.imageSize),
+  };
+  // 放大任务不设 aspectRatio；其余按 ratio 归一化（默认 1:1）。
+  if (!isUpscale) {
+    imageConfig.aspectRatio = input.ratio === 'auto' ? '1:1' : input.ratio || '1:1';
+  }
+  if (input.background) imageConfig.background = input.background;
+  if (input.task) imageConfig.task = input.task;
+
   const response = await fetchImpl(
     `${rootUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
@@ -317,13 +350,10 @@ async function submitViaGeminiNative(
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
         generationConfig: {
-          // The caller only consumes the generated image. Requesting TEXT as
-          // well makes the upstream model produce an unnecessary modality.
-          responseModalities: ['IMAGE'],
-          imageConfig: {
-            aspectRatio: input.ratio === 'auto' ? '1:1' : input.ratio || '1:1',
-            imageSize: normalizeImageSize(input.imageSize),
-          },
+          // 默认只取图；banana-3 官方要求 TEXT+IMAGE，由调用方通过 responseModalities 覆盖。
+          // 4K→8K 放大官方要求 IMAGE only（不写文字）。
+          responseModalities: isUpscale ? ['IMAGE'] : (input.responseModalities || ['IMAGE']),
+          imageConfig,
         },
       }),
       signal,
