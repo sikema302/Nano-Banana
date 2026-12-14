@@ -2096,10 +2096,12 @@ function ApiDocsView({
     ['prompt', 'string', '是', '图像提示词。建议写清主体、画面、风格、尺寸用途和需要避免的内容。'],
     ['images', 'string[]', '否', `HTTPS 参考图 URL 数组，最多 ${MAX_REFERENCE_IMAGES} 张（GPT-image-2.5 / 2.6 支持 ${MAX_GPT_IMAGE_25_REFERENCE_IMAGES} 张）。`],
     ['aspectRatio', 'string', '否', '比例或常见像素值，例如 1:1、16:9、2048x2048。'],
-    ['imageSize', 'string', '否', `Nano Banana Pro 支持 1K、2K、4K（默认 2K；1K ${nanoProPricing.oneK} 积分，2K ${nanoProPricing.twoK} 积分，4K ${nanoProPricing.fourK} 积分）；Nano Banana 2.1 支持 1K、2K、4K（默认 1K；1K ${nano21Pricing.oneK} 积分，2K ${nano21Pricing.twoK} 积分，4K ${nano21Pricing.fourK} 积分）；Nano Banana 3 支持 1K、2K、4K（默认 1K；1K ${nano3Pricing.oneK} 积分，2K ${nano3Pricing.twoK} 积分，4K ${nano3Pricing.fourK} 积分）；GPT-image-2 支持 STANDARD、2K、4K；GPT-image-2.5 / 2.6 支持 1K、2K、4K（其他值按 1K 处理）；Grok Image 支持 1K、2K（默认 2K）。`],
+    ['imageSize', 'string', '否', `Nano Banana Pro 支持 1K、2K、4K（默认 2K；1K ${nanoProPricing.oneK} 积分，2K ${nanoProPricing.twoK} 积分，4K ${nanoProPricing.fourK} 积分）；Nano Banana 2.1 支持 1K、2K、4K（默认 1K；1K ${nano21Pricing.oneK} 积分，2K ${nano21Pricing.twoK} 积分，4K ${nano21Pricing.fourK} 积分）；Nano Banana 3 支持 1K、2K、4K、8K（默认 1K；1K ${nano3Pricing.oneK} 积分，2K ${nano3Pricing.twoK} 积分，4K ${nano3Pricing.fourK} 积分，8K ${nano3Pricing.eightK} 积分）；GPT-image-2 支持 STANDARD、2K、4K；GPT-image-2.5 / 2.6 支持 1K、2K、4K（其他值按 1K 处理）；Grok Image 支持 1K、2K（默认 2K）。`],
     ['quality', 'string', '否', 'GPT-image-2 与 GPT-image-2.5 / 2.6 可传 auto、low、medium、high；高质量按高质量档计费，不传按 auto。'],
     ['optimizeChineseText', 'boolean', '否', `Nano Banana Pro 的 AI 增强选项：开启后每张额外增加 ${nanoProPricing.enhancement} 积分，画面细节与中文文字表现更好。Nano Banana 2.1 / 3 不支持该参数，传入不额外计费。`],
     ['deai', 'boolean', '否', '去AI特征：仅 gpt-image-2、GPT-image-2.5 / 2.6 支持，开启后每张按清晰度额外增加积分（STANDARD/1K +4、2K +6、4K +8）。'],
+    ['background', 'string', '否', '仅 Nano Banana 3：传 TRANSPARENT 生成透明背景 / 抠出物体；传 AUTO 拆成独立图层（拆层数写在 prompt 中，如「拆成3张独立图层」，按拆出张数计费）。'],
+    ['mask', 'string', '否', '仅 Nano Banana 3 蒙版编辑：传黑白 PNG 蒙版（与原图尺寸一致，白色区域可编辑、黑色保留），同时 images 传原图；支持 HTTPS URL 或 Base64，分辨率仅支持 1K。'],
   ];
   const modelRows = [
     { model: 'gpt-image-2', name: 'GPT-image-2', cost: `STANDARD ${gptImagePricing.standard} / 2K ${gptImagePricing.twoK}（高 ${gptImagePricing.twoKHigh}）/ 4K ${gptImagePricing.fourK}（高 ${gptImagePricing.fourKHigh}）`, note: '适合高质量通用生图，支持 quality 参数。' },
@@ -2239,8 +2241,9 @@ function ApiDocsView({
         ['2K 基础生成', `${nano3Pricing.twoK} 点 / 张`, 'imageSize=2K'],
         ['4K 基础生成', `${nano3Pricing.fourK} 点 / 张`, 'imageSize=4K'],
         ['8K 超高清', `${nano3Pricing.eightK} 点 / 张`, 'imageSize=8K'],
+        ['拆图层', '按拆出张数 × 单张价', 'background=AUTO，拆层数写在 prompt 中（如「拆成3张独立图层」）'],
       ],
-      note: '谷歌新一代香蕉模型 · 细节与中文文字更准。任务失败会直接返回错误并自动退回积分。',
+      note: '谷歌新一代香蕉模型 · 细节与中文文字更准。透明 / 抠图、拆图层、蒙版编辑均按上面的尺寸档位计费，蒙版编辑仅支持 1K。任务失败会直接返回错误并自动退回积分。',
     },
     {
       model: 'grok-image',
@@ -2308,9 +2311,9 @@ function ApiDocsView({
       ),
       bullets: [
         `imageSize 支持 1K / 2K / 4K / 8K，默认 1K：1K 扣 ${nano3Pricing.oneK} 积分，2K 扣 ${nano3Pricing.twoK} 积分，4K 扣 ${nano3Pricing.fourK} 积分，8K 扣 ${nano3Pricing.eightK} 积分。`,
-        'background 传 TRANSPARENT 生成透明背景或抠出物体；传 AUTO 拆成独立图层（拆层数在 prompt 中说明，如「拆成3张独立图层」），拆出 N 张按 N 张计费。',
-        '蒙版编辑：images 传原图，mask 传黑白 PNG 蒙版（与原图尺寸一致），只修改蒙版白色区域；mask 支持 HTTPS URL 或 Base64。',
-        '4K→8K 放大：task 传 UPSCALE、imageSize 传 8K，只传原图（images）不写 prompt，无需 aspectRatio。',
+        '透明 / 抠图：background 传 TRANSPARENT，并在 prompt 中写明「透明背景 / 只保留图中物体」等要求。',
+        '拆图层：background 传 AUTO，并在 prompt 中写明拆分层数（如「拆成3张独立图层：背景、物体、文字」）；拆出 N 张按 N 张计费，prompt 未写层数时按 1 张计费。',
+        '蒙版编辑：images 传原图，mask 传黑白 PNG 蒙版（与原图尺寸一致），只修改蒙版白色区域；支持 HTTPS URL 或 Base64，分辨率仅支持 1K。',
         '不支持 AI 增强：传 optimizeChineseText 不会额外加价。',
         `参考图最多 ${MAX_REFERENCE_IMAGES} 张，HTTPS 图片 URL 或 Base64（单张不超过 ${MAX_REFERENCE_IMAGE_MB}MB）。`,
         '任务失败会直接返回错误，并自动退回全部预扣积分。',
