@@ -8158,6 +8158,249 @@ async function start() {
     }
   });
 
+  // ─── 团队管理：把自己的通用积分划拨给团队成员 ───
+  type TeamMemberEntry = {
+    userId: string;
+    username: string;
+    email: string;
+    addedAt: string;
+  };
+
+  const TEAM_MEMBER_LIMIT = 50;
+
+  function teamMembersSettingKey(ownerUserId: string) {
+    return `team_members_v1:${ownerUserId}`;
+  }
+
+  function parseTeamMemberEntries(raw: string): TeamMemberEntry[] {
+    const parsed = parseJsonSetting<unknown>(raw, []);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const record = item as Record<string, unknown>;
+      const userId = normalizeString(record.userId);
+      if (!userId) return [];
+      return [{
+        userId,
+        username: normalizeString(record.username),
+        email: normalizeString(record.email),
+        addedAt: normalizeString(record.addedAt),
+      }];
+    });
+  }
+
+  async function readTeamMemberEntries(ownerUserId: string): Promise<TeamMemberEntry[]> {
+    const key = teamMembersSettingKey(ownerUserId);
+    if (USE_SUPABASE) {
+      const db = await getSupabaseDb();
+      return parseTeamMemberEntries(await db.getSetting(key, '[]'));
+    }
+    return withReadDb((db) => {
+      ensureSchema(db);
+      const row = getOne<{ value: string }>(db, 'SELECT value FROM app_settings WHERE key = ?', [key]);
+      return parseTeamMemberEntries(String(row?.value || '[]'));
+    });
+  }
+
+  async function writeTeamMemberEntries(ownerUserId: string, members: TeamMemberEntry[]) {
+    const key = teamMembersSettingKey(ownerUserId);
+    const serialized = JSON.stringify(members);
+    if (USE_SUPABASE) {
+      const db = await getSupabaseDb();
+      await db.setSetting(key, serialized);
+      return;
+    }
+    await withWriteDb((db) => {
+      ensureSchema(db);
+      setSetting(db, key, serialized);
+    });
+  }
+
+  // 防御：成员若缺少 user_credits 行，先补一条，避免入账后余额被对账清零
+  async function ensureTeamMemberCreditAccount(userId: string, username: string) {
+    if (USE_SUPABASE) {
+      const db = await getSupabaseDb();
+      await db.ensureUserCredits(userId, username, 0);
+      return;
+    }
+    await withWriteDb((db) => {
+      ensureSchema(db);
+      ensureUserCredits(db, userId, username, 0);
+    });
+  }
+
+  type TeamUserProfile = { userId: string; username: string; email: string };
+
+  // 按用户名或邮箱匹配站内已注册账号
+  async function findRegisteredTeamUser(identifier: string): Promise<TeamUserProfile | null> {
+    const value = normalizeString(identifier).toLowerCase();
+    if (!value) return null;
+    if (USE_SUPABASE) {
+      const db = await getSupabaseDb();
+      const users = await db.getRegisteredUsers();
+      const matched = users.find(
+        (item) => String(item.username || '').toLowerCase() === value
+          || String(item.email || '').toLowerCase() === value,
+      );
+      return matched
+        ? { userId: matched.user_id, username: matched.username, email: normalizeString(matched.email) }
+        : null;
+    }
+    return withReadDb((db) => {
+      ensureSchema(db);
+      const row = getOne<Record<string, unknown>>(
+        db,
+        `SELECT COALESCE(m.supabase_user_id, CAST(u.id AS TEXT)) AS user_id, u.username, u.email
+         FROM users u
+         LEFT JOIN user_migrations m ON m.legacy_user_id = u.id
+         WHERE LOWER(u.username) = ? OR LOWER(COALESCE(u.email, '')) = ?
+         LIMIT 1`,
+        [value, value],
+      );
+      if (!row) return null;
+      return {
+        userId: normalizeString(row.user_id),
+        username: normalizeString(row.username),
+        email: normalizeString(row.email),
+      };
+    });
+  }
+
+  async function buildTeamOverview(ownerUserId: string, ownerUsername: string) {
+    const [members, ownerCredits] = await Promise.all([
+      readTeamMemberEntries(ownerUserId),
+      getUserCreditDetails(ownerUserId),
+    ]);
+    const memberPayloads = await Promise.all(members.map(async (member) => {
+      let generalCredits = 0;
+      try {
+        generalCredits = (await getUserCreditDetails(member.userId)).creditBalances.general;
+      } catch (error) {
+        console.error(`[team] load member credits failed (${member.userId}):`, error);
+      }
+      return { ...member, generalCredits };
+    }));
+    return {
+      owner: {
+        userId: ownerUserId,
+        username: ownerUsername,
+        generalCredits: ownerCredits.creditBalances.general,
+        creditBalances: ownerCredits.creditBalances,
+      },
+      members: memberPayloads,
+    };
+  }
+
+  app.get('/api/team', requireAuth, async (req, res) => {
+    try {
+      res.json(await buildTeamOverview(req.authUser!.userId, req.authUser!.username));
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '加载团队信息失败' });
+    }
+  });
+
+  app.post('/api/team/members', requireAuth, async (req, res) => {
+    const identifier = normalizeString(req.body?.identifier);
+    if (!identifier) {
+      res.status(400).json({ error: '请输入成员的用户名或邮箱' });
+      return;
+    }
+    const owner = req.authUser!;
+    try {
+      const candidate = await findRegisteredTeamUser(identifier);
+      if (!candidate) {
+        res.status(404).json({ error: '没有找到该账号，请确认用户名或邮箱' });
+        return;
+      }
+      if (candidate.userId === owner.userId) {
+        res.status(400).json({ error: '不能把自己添加为团队成员' });
+        return;
+      }
+      const members = await readTeamMemberEntries(owner.userId);
+      if (members.some((item) => item.userId === candidate.userId)) {
+        res.status(409).json({ error: '该账号已在你的团队中' });
+        return;
+      }
+      if (members.length >= TEAM_MEMBER_LIMIT) {
+        res.status(400).json({ error: `团队成员最多 ${TEAM_MEMBER_LIMIT} 个` });
+        return;
+      }
+      await writeTeamMemberEntries(owner.userId, [
+        ...members,
+        { ...candidate, addedAt: nowIso() },
+      ]);
+      res.status(201).json(await buildTeamOverview(owner.userId, owner.username));
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '添加团队成员失败' });
+    }
+  });
+
+  app.delete('/api/team/members/:memberUserId', requireAuth, async (req, res) => {
+    const memberUserId = normalizeString(req.params.memberUserId);
+    const owner = req.authUser!;
+    try {
+      const members = await readTeamMemberEntries(owner.userId);
+      const nextMembers = members.filter((item) => item.userId !== memberUserId);
+      if (nextMembers.length === members.length) {
+        res.status(404).json({ error: '该账号不在你的团队中' });
+        return;
+      }
+      await writeTeamMemberEntries(owner.userId, nextMembers);
+      res.json(await buildTeamOverview(owner.userId, owner.username));
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '移除团队成员失败' });
+    }
+  });
+
+  app.post('/api/team/transfer', requireAuth, async (req, res) => {
+    const owner = req.authUser!;
+    const memberUserId = normalizeString(req.body?.memberUserId);
+    const credits = Math.floor(Number(req.body?.credits));
+    if (!memberUserId) {
+      res.status(400).json({ error: '请选择要转入积分的成员' });
+      return;
+    }
+    if (!Number.isFinite(credits) || credits <= 0) {
+      res.status(400).json({ error: '转入积分必须是大于 0 的整数' });
+      return;
+    }
+    try {
+      const members = await readTeamMemberEntries(owner.userId);
+      const member = members.find((item) => item.userId === memberUserId);
+      if (!member) {
+        res.status(404).json({ error: '该账号不在你的团队中' });
+        return;
+      }
+      const ownerCredits = await getUserCreditDetails(owner.userId);
+      if (ownerCredits.creditBalances.general < credits) {
+        res.status(400).json({ error: `通用积分不足，当前可用 ${ownerCredits.creditBalances.general}` });
+        return;
+      }
+      // 先扣自己的通用积分，再给成员账户加成；成员入账失败时把积分退回自己。
+      const debited = await debitUserCredits(owner.userId, 'general', credits);
+      try {
+        await ensureTeamMemberCreditAccount(memberUserId, member.username);
+        await rechargeUserCreditPools(memberUserId, { gpt: 0, banana: 0, general: credits });
+      } catch (error) {
+        await refundUserCredits(owner.userId, debited.debit).catch((refundError) => {
+          console.error('[team] refund owner credits after transfer failure failed:', refundError);
+        });
+        throw error;
+      }
+      res.json({
+        ...(await buildTeamOverview(owner.userId, owner.username)),
+        transferredCredits: credits,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '划转积分失败';
+      if (message === 'INSUFFICIENT_BUCKET_CREDITS') {
+        res.status(400).json({ error: '通用积分不足' });
+        return;
+      }
+      res.status(500).json({ error: message });
+    }
+  });
+
   app.get('/api/auth/me', requireAuth, async (req, res) => {
     try {
       res.json({ user: await getPublicUser(req.authUser!) });

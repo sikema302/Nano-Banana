@@ -35,6 +35,7 @@ import {
   Trash2,
   TicketPercent,
   UserRound,
+  Users,
   WalletCards,
   Workflow,
   X,
@@ -46,6 +47,7 @@ import {
   createUserApiKey,
   createInviteCode,
   createInviteCodesBatch,
+  addTeamMember,
   deleteAdminUser,
   deleteAdminNotification,
   deletePublicApiKey,
@@ -76,6 +78,7 @@ import {
   fetchModels,
   fetchPublicModelCreditPricing,
   fetchPromoCoupon,
+  fetchTeamOverview,
   fetchUserHistory,
   fetchUserImages,
   fetchGenerateImageJob,
@@ -94,6 +97,7 @@ import {
   rechargePublicApiKeyCredits,
   redeemInviteCode,
   reclaimInviteCodeCredits as reclaimInviteCodeCreditsRequest,
+  removeTeamMember,
   register,
   publishAdminNotification,
   revokePublicApiKey,
@@ -104,6 +108,7 @@ import {
   updateAdminModelCreditPricing,
   startGenerateImageJob,
   startGenerateVideoJob,
+  transferTeamCredits,
   type AdminDashboardStats,
   type AdminGenerationRanking,
   type AdminRecordsStats,
@@ -129,6 +134,8 @@ import {
   type ReferenceUploadInput,
   type SavedImage,
   type SiteNotification,
+  type TeamMemberInfo,
+  type TeamOverview,
   type UserInfo,
   type UserApiKeyInfo,
 } from './lib/api';
@@ -226,7 +233,7 @@ const defaultModels: ModelInfo[] = [
 type DimensionOption = '1:1' | '3:2' | '16:9' | '4:3' | '9:16' | '3:4' | '2:3' | '21:9' | '5:4' | '4:5' | '3:1' | '1:4' | '4:1';
 type ImageSizeOption = 'STANDARD' | '1K' | '2K' | '4K' | '8K';
 type GptQualityOption = 'auto' | 'low' | 'medium' | 'high';
-type AppTab = 'home' | 'create' | 'batchCreate' | 'canvas' | 'chat' | 'history' | 'apiDocs' | 'admin';
+type AppTab = 'home' | 'create' | 'batchCreate' | 'canvas' | 'chat' | 'history' | 'team' | 'apiDocs' | 'admin';
 type AdminSection = 'dashboard' | 'modelCredits' | 'notifications' | 'invites' | 'users' | 'records' | 'apiKeys';
 
 const APP_TAB_PATHS: Record<AppTab, string> = {
@@ -236,6 +243,7 @@ const APP_TAB_PATHS: Record<AppTab, string> = {
   canvas: '/canvas',
   chat: '/chat',
   history: '/history',
+  team: '/team',
   apiDocs: '/apidoc',
   admin: '/manage',
 };
@@ -253,6 +261,7 @@ function getTabFromPath(pathname: string, canAccessAdmin: boolean) {
   if (pathname === '/canvas') return 'canvas';
   if (pathname === '/chat') return 'home';
   if (pathname === '/history') return 'history';
+  if (pathname === '/team') return 'team';
   if (pathname === '/apidoc') return 'apiDocs';
   if (pathname === '/manage') return canAccessAdmin ? 'admin' : 'home';
   return 'home';
@@ -1973,6 +1982,242 @@ function HistoryView({
           </div>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+function TeamView({
+  user,
+  onNotice,
+  onRequireLogin,
+  onCreditsChange,
+}: {
+  user: UserInfo | null;
+  onNotice: (message: string) => void;
+  onRequireLogin: () => void;
+  onCreditsChange: (generalCredits: number) => void;
+}) {
+  const [overview, setOverview] = useState<TeamOverview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [memberDrafts, setMemberDrafts] = useState<Record<string, string>>({});
+  const [transferringId, setTransferringId] = useState('');
+  const [removingId, setRemovingId] = useState('');
+
+  useEffect(() => {
+    if (!user) {
+      setOverview(null);
+      setLoadError('');
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setLoadError('');
+    fetchTeamOverview()
+      .then((data) => {
+        if (!cancelled) setOverview(data);
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : '加载团队信息失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  async function handleAddMember(event?: FormEvent) {
+    event?.preventDefault();
+    const value = identifier.trim();
+    if (!value) {
+      onNotice('请输入成员的用户名或邮箱');
+      return;
+    }
+    setAdding(true);
+    try {
+      const data = await addTeamMember(value);
+      setOverview(data);
+      setIdentifier('');
+      onCreditsChange(data.owner.generalCredits);
+      onNotice(`已把 ${value} 加入团队`);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : '添加团队成员失败');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function handleTransfer(member: TeamMemberInfo) {
+    const raw = (memberDrafts[member.userId] || '').trim();
+    const credits = Math.floor(Number(raw));
+    const available = overview?.owner.generalCredits ?? 0;
+    if (!Number.isFinite(credits) || credits <= 0) {
+      onNotice('请输入大于 0 的整数积分');
+      return;
+    }
+    if (credits > available) {
+      onNotice(`通用积分不足，当前可用 ${available}`);
+      return;
+    }
+    setTransferringId(member.userId);
+    try {
+      const data = await transferTeamCredits(member.userId, credits);
+      setOverview(data);
+      setMemberDrafts((current) => ({ ...current, [member.userId]: '' }));
+      onCreditsChange(data.owner.generalCredits);
+      onNotice(`已向 ${member.username} 转入 ${credits} 积分`);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : '划转积分失败');
+    } finally {
+      setTransferringId('');
+    }
+  }
+
+  async function handleRemoveMember(member: TeamMemberInfo) {
+    if (!window.confirm(`确定把 ${member.username} 移出团队吗？已划转的积分不会退回。`)) return;
+    setRemovingId(member.userId);
+    try {
+      const data = await removeTeamMember(member.userId);
+      setOverview(data);
+      onNotice(`已把 ${member.username} 移出团队`);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : '移除团队成员失败');
+    } finally {
+      setRemovingId('');
+    }
+  }
+
+  if (!user) {
+    return (
+      <section className="page-shell min-h-0 overflow-auto py-3 lg:h-full lg:overflow-hidden">
+        <div className="card flex min-h-[260px] flex-col items-center justify-center gap-3 p-6 text-center">
+          <Users size={28} className="text-zinc-500" />
+          <h1 className="text-lg font-black text-zinc-100">登录后使用团队管理</h1>
+          <p className="max-w-sm text-xs leading-5 text-zinc-500">
+            创建团队、按账号添加成员，并把自己的通用积分划转到成员账户中使用。
+          </p>
+          <button className="btn-primary mt-1" type="button" onClick={onRequireLogin}>
+            去登录
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const members = overview?.members ?? [];
+
+  return (
+    <section className="page-shell min-h-0 overflow-auto py-3 lg:h-full lg:overflow-hidden">
+      <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto">
+        <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200">
+              <Users size={17} />
+            </div>
+            <div>
+              <h1 className="text-[15px] font-black text-zinc-100">团队管理</h1>
+              <p className="mt-0.5 text-[11px] text-zinc-500">按账号添加团队成员，把自己的通用积分划转到成员账户，划转后不可撤回。</p>
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-right">
+            <p className="text-[10px] font-bold text-zinc-500">我的通用积分</p>
+            <p className="mt-0.5 text-[18px] font-black leading-none text-zinc-100">{overview?.owner.generalCredits ?? user.creditBalances?.general ?? 0}</p>
+          </div>
+        </div>
+
+        <div className="card p-4">
+          <h2 className="text-[13px] font-black text-zinc-100">添加团队成员</h2>
+          <p className="mt-1 text-[11px] text-zinc-500">输入对方注册时使用的用户名或邮箱，加入后即可给 TA 划转积分。</p>
+          <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={handleAddMember}>
+            <input
+              className="input flex-1"
+              placeholder="用户名或邮箱"
+              value={identifier}
+              onChange={(event) => setIdentifier(event.target.value)}
+            />
+            <button className="btn-primary sm:w-28" type="submit" disabled={adding}>
+              {adding ? <LoaderCircle className="animate-spin" size={14} /> : <Plus size={14} />}
+              {adding ? '添加中' : '添加成员'}
+            </button>
+          </form>
+        </div>
+
+        <div className="card min-h-[220px] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-black text-zinc-100">团队成员</h2>
+            <span className="text-[11px] font-bold text-zinc-500">{members.length} / 50</span>
+          </div>
+
+          {loadError ? (
+            <p className="mt-3 rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">{loadError}</p>
+          ) : loading && !overview ? (
+            <div className="mt-6 flex items-center justify-center gap-2 text-[12px] text-zinc-500">
+              <LoaderCircle className="animate-spin" size={14} />
+              加载中…
+            </div>
+          ) : members.length === 0 ? (
+            <p className="mt-6 text-center text-[12px] text-zinc-500">还没有成员，先在上方添加一个吧。</p>
+          ) : (
+            <div className="mt-3 divide-y divide-white/8">
+              {members.map((member) => {
+                const busy = transferringId === member.userId;
+                const removing = removingId === member.userId;
+                return (
+                  <div key={member.userId} className="flex flex-col gap-2 py-3 lg:flex-row lg:items-center lg:gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <div className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-white/[0.06] text-[12px] font-black text-zinc-200">
+                        {(member.username || '?').slice(0, 1).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-[12px] font-black text-zinc-100">{member.username}</p>
+                        <p className="truncate text-[10px] text-zinc-500">{member.email || '未填写邮箱'}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-none items-center gap-2 text-[11px] text-zinc-500">
+                      <span>通用积分</span>
+                      <span className="font-black text-zinc-100">{member.generalCredits}</span>
+                    </div>
+                    <div className="flex flex-none items-center gap-2">
+                      <input
+                        className="input w-24"
+                        inputMode="numeric"
+                        placeholder="积分"
+                        value={memberDrafts[member.userId] || ''}
+                        onChange={(event) => {
+                          const next = event.target.value.replace(/[^\d]/g, '');
+                          setMemberDrafts((current) => ({ ...current, [member.userId]: next }));
+                        }}
+                      />
+                      <button
+                        className="btn-primary px-3 text-[12px]"
+                        type="button"
+                        disabled={busy || removing}
+                        onClick={() => handleTransfer(member)}
+                      >
+                        {busy ? <LoaderCircle className="animate-spin" size={13} /> : <WalletCards size={13} />}
+                        转入
+                      </button>
+                      <button
+                        className="btn-secondary px-3 text-[12px]"
+                        type="button"
+                        disabled={busy || removing}
+                        onClick={() => handleRemoveMember(member)}
+                      >
+                        <Trash2 size={13} />
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
@@ -8071,6 +8316,7 @@ export default function App() {
     { id: 'batchCreate', label: '批量生图', icon: <Layers3 size={15} /> },
     { id: 'canvas', label: '画布', icon: <Workflow size={15} /> },
     { id: 'history', label: '历史记录', icon: <Clock3 size={15} /> },
+    { id: 'team', label: '团队管理', icon: <Users size={15} />, hidden: !user },
     { id: 'apiDocs', label: 'API 文档', icon: <BookOpen size={15} /> },
     { id: 'admin', label: '后台管理', icon: <ShieldCheck size={15} />, hidden: !user?.isAdmin },
   ];
@@ -9476,6 +9722,18 @@ export default function App() {
             />
           ) : activeTab === 'history' ? (
             <HistoryView records={historyRecords} onPreview={setPreviewImage} onRefresh={loadHistory} />
+          ) : activeTab === 'team' ? (
+            <TeamView
+              user={user}
+              onNotice={setNotice}
+              onCreditsChange={() => {
+                void fetchMe().then(setUser).catch(() => undefined);
+              }}
+              onRequireLogin={() => {
+                setAuthMode('login');
+                setAuthOpen(true);
+              }}
+            />
           ) : activeTab === 'chat' ? (
             <ChatView
               loggedIn={Boolean(user)}

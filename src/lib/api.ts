@@ -974,6 +974,49 @@ export async function fetchMe() {
   return result.user;
 }
 
+export interface TeamMemberInfo {
+  userId: string;
+  username: string;
+  email: string;
+  addedAt: string;
+  generalCredits: number;
+}
+
+export interface TeamOverview {
+  owner: {
+    userId: string;
+    username: string;
+    generalCredits: number;
+    creditBalances: CreditBalances;
+  };
+  members: TeamMemberInfo[];
+  transferredCredits?: number;
+}
+
+export async function fetchTeamOverview() {
+  return request<TeamOverview>('/api/team', {}, true);
+}
+
+export async function addTeamMember(identifier: string) {
+  return request<TeamOverview>('/api/team/members', {
+    method: 'POST',
+    body: JSON.stringify({ identifier }),
+  }, true);
+}
+
+export async function removeTeamMember(memberUserId: string) {
+  return request<TeamOverview>(`/api/team/members/${encodeURIComponent(memberUserId)}`, {
+    method: 'DELETE',
+  }, true);
+}
+
+export async function transferTeamCredits(memberUserId: string, credits: number) {
+  return request<TeamOverview>('/api/team/transfer', {
+    method: 'POST',
+    body: JSON.stringify({ memberUserId, credits }),
+  }, true);
+}
+
 export async function fetchPromoCoupon() {
   return request<{ coupon: PromoCouponInfo }>('/api/user/promo-coupon', {}, true);
 }
