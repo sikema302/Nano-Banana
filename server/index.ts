@@ -6060,9 +6060,12 @@ async function callImageGeneration(input: ImageGenerationInput) {
                 ? enabledProviderIds(routing.image2Routes[resolution])
                   .filter((channelId) => channelId === 'junliai-firefly')
                 : enabledProviderIds(routing.image2Routes[resolution]);
-  // 4K 高质量（quality=high）永不走 cf 超分渠道，直接走其他渠道（firefly / uselg / visionary 等），
+  // 2K / 4K 高质量（quality=high）永不走 cf 超分渠道，直接走其他渠道（firefly / uselg / visionary 等），
   // 避免高画质输出被超分放大链路影响。
-  if (effectiveInput.imageSize === '4K' && normalizeGptImageQuality(effectiveInput.quality, effectiveInput.imageSize) === 'high') {
+  if (
+    (effectiveInput.imageSize === '2K' || effectiveInput.imageSize === '4K')
+    && normalizeGptImageQuality(effectiveInput.quality, effectiveInput.imageSize) === 'high'
+  ) {
     configuredChannels = configuredChannels.filter((channelId) => channelId !== 'junliai-cf');
   }
   if (configuredChannels.length === 0) {
